@@ -63,6 +63,11 @@ func _perf_test() -> void:
 	G.S.lv = 9
 	W.travel(1) # zone D: the busiest outdoor zone
 	await get_tree().create_timer(3).timeout
+	var tw = Time.get_ticks_msec()
+	while not Art._warm.is_empty() and Time.get_ticks_msec() - tw < 60000:
+		await get_tree().process_frame
+	print('PERF cache warm after %.1fs' % ((Time.get_ticks_msec() - tw) / 1000.0 + 3))
+	await get_tree().create_timer(1).timeout
 	W.perf.clear()
 	var frames = 0
 	var worst = 0.0
