@@ -1,6 +1,0 @@
-/* ---------- world ---------- */
-function spot(z,far){const[a,b,c,d]=ZONES[z].rect;let q;for(let i=0;i<60;i++){q={x:rnd(a,c),y:rnd(b,d)};if(!solidAt(q.x,q.y)&&MAIN.seen[cellOf(q.x,q.y)]&&(!far||dist(q,H)>far))return q}return freeNear(q.x,q.y)}
-function spawn(type,lv,at,elite){const d=MT[type],q=at||spot(zone,55),k=type=='boss'?1:(1+.3*(lv-1))*(elite?4:1);
- const m={type,lv,elite,v:Math.random()*3|0,x:q.x,y:q.y,hx:q.x,hy:q.y,hp:Math.round(d.hp*k),atk:d.atk*(type=='boss'?1:2.2*(1+.2*(lv-1))*(elite?1.5:1)),wait:rnd(.3,1),flash:0,stun:0,ph:rnd(0,9),face:1,aggro:false,slam:0,cast:null,call:12};m.max=m.hp;M.push(m);return m}
-function populate(){const z=ZONES[zone];while(M.filter(m=>!m.dead&&m.type!='boss').length<z.count){const type=pick(z.types),lo=Math.max(z.min,Math.min(z.max-1,S.lv-1)),lv=Math.round(rnd(lo,Math.min(z.max,lo+2)));spawn(type,lv,null,Math.random()<.06)}}
-function travel(z){if(S.lv<ZONES[z].need){toast('ต้อง Lv '+ZONES[z].need);return}outdoors();zone=S.zone=z;M=[];DR=[];PR=[];boss=null;const q=freeNear(...ZONES[z].start);Object.assign(H,{x:q.x,y:q.y,target:null});cam.x=H.x;cam.y=H.y;if(z==2){boss=spawn('boss',10,{x:620,y:345});toast('👑 พญาวานรแก้ว! หลบวงสีแดง','#ff8ad8');sfx(80,1.2,'sawtooth',45,.12);shake=.6}else{populate();toast(ZONES[z].n)}closeSheet();save()}

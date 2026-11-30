@@ -1,6 +1,6 @@
 # นักล่าแก้ว (เวอร์ชัน Godot)
 
-พอร์ตจากเวอร์ชันเว็บ (โฟลเดอร์แม่) มาเป็น **Godot 4.7** เขียนด้วย GDScript ระบบเกมเหมือนเดิมทุกอย่าง
+พอร์ตจากเวอร์ชัน JavaScript เดิม (ดูได้ใน git commit 12d6681) มาเป็น **Godot 4.7** เขียนด้วย GDScript ระบบเกมเหมือนเดิมทุกอย่าง
 
 ## เปิดโปรเจกต์
 1. ดาวน์โหลด Godot 4.7 (ตัวธรรมดา ไม่ใช่ .NET) จาก https://godotengine.org/download
@@ -40,13 +40,13 @@ Project > Export ต้องดาวน์โหลด Export Templates ก่
 
 ### เว็บ
 - มี preset ชื่อ "Web" อยู่แล้ว (export_presets.cfg) แบบไม่ใช้ threads จึงวางบนเว็บโฮสต์ธรรมดาได้เลย
-- Project > Export > Web > Export Project ไฟล์จะออกที่ `export/web/`
-- หรือใช้คำสั่ง: `godot --headless --path . --export-release "Web" export/web/index.html`
-- ทดสอบในเครื่อง: `python -m http.server 8060 --directory export/web` แล้วเปิด http://localhost:8060
+- Project > Export > Web > Export Project ไฟล์จะออกที่หน้าแรกของ repo (โฟลเดอร์แม่) ซึ่ง GitHub Pages เปิดอยู่
+- หรือใช้คำสั่ง: `godot --headless --path . --export-release "Web" ../index.html`
+- ทดสอบในเครื่อง: `python -m http.server 8060 --directory ..` แล้วเปิด http://localhost:8060
   (ดับเบิลคลิก index.html ตรงๆ ไม่ได้ ต้องผ่านเว็บเซิร์ฟเวอร์)
-- ขึ้นเว็บจริง: อัปโหลดทั้งโฟลเดอร์ `export/web/` (หรือไฟล์ zip) ไป itch.io, Netlify หรือ GitHub Pages
+- ขึ้นเว็บจริง: commit แล้ว push ขึ้น GitHub ได้เลย (หรือ zip ไฟล์ index.* ทั้งหมดไปลง itch.io / Netlify)
 
 ## หมายเหตุ
 - ฟอนต์ Mitr (fonts/) ใช้สัญญาอนุญาต SIL OFL ดู fonts/OFL.txt
-- อีโมจิ (🪙💠🎟️) ใช้ฟอนต์ของเครื่อง บน Windows/มือถือแสดงได้ แต่บนเว็บอาจไม่ขึ้น
-- เซฟแยกจากเวอร์ชันเว็บ (เก็บที่ user://mvsk4.json)
+- อีโมจิ (🪙💠🎟️) ใช้ฟอนต์ Noto Emoji (ขาวดำ, SIL OFL) ที่ใส่มา จึงแสดงได้ทุกที่รวมทั้งเว็บ
+- เซฟเก็บที่ user://mvsk4.json (บนเว็บอยู่ในเบราว์เซอร์)
