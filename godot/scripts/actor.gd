@@ -49,8 +49,28 @@ func _process(_dt: float) -> void:
 		if not visible:
 			return
 	_sync()
-	if kind == 'hero' or _on_screen():
+	if kind == 'hero':
 		queue_redraw()
+	elif _on_screen() and _anim_due():
+		queue_redraw()
+
+## Monsters and the pet still MOVE every frame (the node's position), but their body
+## animation is redrawn at ANIM_HZ. That cuts most of the drawing work on phones.
+## A hit (flash / HP change) redraws at once so feedback is never late.
+const ANIM_HZ = 20.0
+var _next_anim = randf() / ANIM_HZ # stagger so they do not all redraw on the same frame
+var _seen_hp = -1.0
+var _seen_flash = false
+func _anim_due() -> bool:
+	var now = W.T
+	var hp = m.get('hp', 0.0)
+	var flash = m.get('flash', 0.0) > 0
+	if hp != _seen_hp or flash != _seen_flash or now >= _next_anim or now < _next_anim - 1:
+		_seen_hp = hp
+		_seen_flash = flash
+		_next_anim = now + 1.0 / ANIM_HZ
+		return true
+	return false
 
 ## "is it standing behind a building?" only changes when it moves to another 8px cell
 func _is_behind(x: float, y: float) -> bool:

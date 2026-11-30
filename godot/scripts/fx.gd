@@ -91,15 +91,18 @@ func _glow() -> void:
 			'p':
 				var a0: float = min(1, f.t * 2.5)
 				p.glow(f.x, f.y, 3.2 * f.s, f.c, a0 * .7)
-				p.alpha = a0
-				p.oval(f.x, f.y, .8 * f.s, .8 * f.s, f.c)
-				p.alpha = 1
 			'r':
 				var r: float = f.r * min(1, (1 - f.t / f.max) * 1.8 + .15)
 				p.alpha = f.t / f.max
 				p.ellipse_line(f.x, f.y, r, r * .72, f.c, 3)
 				p.ellipse_line(f.x, f.y, r * .96, r * .69, '#ffffff', 1)
 				p.alpha = 1
+	# particle cores in one batch (glows above are textures, so mixing them would split the batch)
+	for f in W.FX:
+		if f.k == 'p':
+			p.alpha = min(1, f.t * 2.5)
+			p.oval(f.x, f.y, .8 * f.s, .8 * f.s, f.c)
+	p.alpha = 1
 	# floating motes of light
 	for i in 30:
 		var x = fmod(i * 173 + sin(T * .5 + i) * 30, Data.WW)
