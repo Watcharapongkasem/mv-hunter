@@ -167,6 +167,7 @@ func _process(dt: float) -> void:
 		W.perf_add('update', Time.get_ticks_usec() - t0)
 	var tw = Time.get_ticks_usec()
 	Art.warm_step(3000)
+	Sfx.warm_step(2000)
 	W.perf_add('warm', Time.get_ticks_usec() - tw)
 	var vs = get_viewport_rect().size
 	cam.zoom = Vector2.ONE * (2.5 if vs.x < 600 else 3.2)
