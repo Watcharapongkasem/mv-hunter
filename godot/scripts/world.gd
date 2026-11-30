@@ -87,6 +87,7 @@ func spawn(type: String, lv: int, at = null, elite := false) -> Dictionary:
 		wait = randf_range(.3, 1), flash = 0.0, stun = 0.0, ice = 0.0, ph = randf_range(0, 9), face = 1, aggro = false,
 		slam = 0.0, cast = null, call = 12.0, lunge = 0.0, moving = false, dead = false, warden = '', skip = 0.0}
 	m.max = m.hp
+	Art.queue_monster(type, m.v)
 	M.append(m)
 	spawned.emit(m)
 	return m

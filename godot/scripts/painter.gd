@@ -255,14 +255,21 @@ func text(s: String, x: float, y: float, size: float, color, outline = null, ow 
 ## Shapes are kept relative to the current transform, so replay() can put them anywhere.
 func record(fn: Callable) -> Array:
 	flush()
+	_init_shapes()
 	var saved_xf = xf
+	var saved_alpha = alpha
+	var saved_flash = flash
 	_rec = []
 	xf = Transform2D.IDENTITY
+	alpha = 1.0
+	flash = false
 	fn.call()
 	flush()
 	var ops = _rec
 	_rec = null
 	xf = saved_xf
+	alpha = saved_alpha
+	flash = saved_flash
 	return ops
 
 ## draw recorded ops at the current transform: no shape math, just hand the stored meshes to the GPU

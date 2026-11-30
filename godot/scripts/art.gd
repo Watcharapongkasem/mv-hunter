@@ -196,9 +196,7 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 	p.oval(0, 0, 11, 4, '#0006')
 	p.ellipse_line(0, 0, 14, 5.5, '#ffe45c', 1.5)
 	if dead:
-		p.rotate(-1.4); p.alpha = .7
-	elif behind:
-		p.alpha = .6
+		p.rotate(-1.4)
 	if H.rage > 0:
 		p.glow(0, -16, 34 + sin(T * 14) * 4, '#ff4a1f', .75)
 	if H.shield > 0:
@@ -207,7 +205,8 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 	var bob = absf(sin(T * 13)) * 3 if H.moving else sin(T * 3)
 	p.translate(0, -bob)
 	p.scale(cos(H.spin * 32) if H.spin > 0 else H.face, 1)
-	body(p, S.eq.a, T, H.moving, H.flash > 0)
+	var hfi = int(fposmod(T, TAU) / TAU * HERO_FRAMES)
+	p.replay(_hero_body(p, S.eq.a, H.moving, hfi))
 	var sw: float = 1 - H.swing / .22 if H.swing > 0 else 0.0
 	var ang = -2 + sw * 3.2 if H.swing > 0 else -.75
 	p.translate(7, -15)
@@ -263,8 +262,6 @@ static func monster(p: Painter, m: Dictionary, S: Dictionary, T: float, behind: 
 	p.scale(Data.K, Data.K)
 	p.save()
 	p.oval(0, 1, 13 * s, 4 * s, '#0006')
-	if not d.fly and behind:
-		p.alpha = .55
 	if m.elite: p.glow(0, -14, 34, '#ffd23f', .7)
 	if m.warden: p.glow(0, -30, 66, '#ff3bd0', .6)
 	if is_boss: p.glow(0, -40, 80, '#c026d3', .45)
@@ -274,16 +271,7 @@ static func monster(p: Painter, m: Dictionary, S: Dictionary, T: float, behind: 
 	# The body is the expensive part. Its look only depends on these few things, so each
 	# combination is built once and replayed afterwards (animation is split into BODY_FRAMES steps).
 	var fi = int(fposmod(m.ph, BODY_PERIOD) / BODY_PERIOD * BODY_FRAMES)
-	var key = '%s|%d|%d|%d|%d|%d' % [m.type, m.v, int(m.moving), int(f), int(p.alpha < 1), fi]
-	var ops = _body_cache.get(key)
-	if ops == null:
-		if _body_cache.size() > 4000:
-			_body_cache.clear()
-		var ph = fi * BODY_PERIOD / BODY_FRAMES
-		var frame = {type = m.type, v = m.v, moving = m.moving, ph = ph}
-		ops = p.record(func(): _body(p, frame, f, is_boss, ph / 9.0))
-		_body_cache[key] = ops
-	p.replay(ops)
+	p.replay(_mon_body(p, m.type, m.v, m.moving, fi))
 	var top: float = 112.0 if is_boss else ((118.0 if d.fly else 102.0) if m.warden else d.h * (1.4 if m.elite else 1.0))
 	if m.ice > 0:
 		p.oval(0, -26 if d.fly else -14, 18, 19, '#bff4ff99')
@@ -469,7 +457,7 @@ static func pet(p: Painter, kind: String, face: int, T: float) -> void:
 		p.oval(7, -20, 1.5, 2, '#134e8a'); p.oval(12, -20, 1.5, 2, '#134e8a')
 	p.restore()
 
-const BODY_FRAMES = 32
+const BODY_FRAMES = 24
 const BODY_PERIOD = 4 * PI # m.ph grows 9/s, so one loop of the animation is ~1.4 s
 static var _body_cache = {}
 
@@ -512,3 +500,66 @@ static func _body(p: Painter, m: Dictionary, f: bool, is_boss: bool, T: float) -
 		pts.append([8, -13]); pts.append([7, -19])
 		p.line(pts, c, 6); p.line(pts, '#ffffff66', 1.5)
 		p.oval(9, -21, 7, 5.5, c); p.oval(11, -23, 1.4, 1.8, '#ff3b5c'); p.line([[15, -20], [20, -19]], '#ff5a7a', 1)
+
+# ---------- body mesh cache ----------
+const HERO_FRAMES = 96 # one loop = 2*PI seconds, every hero animation repeats in that time
+static var _warm: Array = [] # cache entries to build ahead of time, a little each frame
+static var _queued = {}
+static var _wp: Painter
+
+static func _mon_body(p: Painter, type: String, v: int, moving: bool, fi: int) -> Array:
+	var key = 'm|%s|%d|%d|%d' % [type, v, int(moving), fi]
+	var ops = _body_cache.get(key)
+	if ops == null:
+		var ph = fi * BODY_PERIOD / BODY_FRAMES
+		var frame = {type = type, v = v, moving = moving, ph = ph}
+		ops = p.record(func(): _body(p, frame, false, type == 'boss', ph / 9.0))
+		_body_cache[key] = ops
+	return ops
+
+static func _armor_key(a) -> String:
+	return 'none' if a == null else '%d|%d|%d' % [a.r, int(a.id) % 3, Data.tier(a.plus)]
+
+static func _hero_body(p: Painter, a, moving: bool, fi: int) -> Array:
+	var ak = _armor_key(a)
+	var key = 'h|%s|%d|%d' % [ak, int(moving), fi]
+	var ops = _body_cache.get(key)
+	if ops == null:
+		if not _queued.has('h|' + ak):
+			queue_hero(a)
+		ops = p.record(func(): body(p, a, fi * TAU / HERO_FRAMES, moving, false))
+		_body_cache[key] = ops
+	return ops
+
+## ask for every animation frame of a monster type/colour to be built ahead of time
+static func queue_monster(type: String, v: int) -> void:
+	var q = 'm|%s|%d' % [type, v]
+	if _queued.has(q):
+		return
+	_queued[q] = true
+	for fi in BODY_FRAMES:
+		for moving in [true, false]:
+			_warm.append(['m', type, v, moving, fi])
+
+static func queue_hero(a) -> void:
+	var q = 'h|' + _armor_key(a)
+	if _queued.has(q):
+		return
+	_queued[q] = true
+	for fi in HERO_FRAMES:
+		for moving in [true, false]:
+			_warm.append(['h', a, moving, fi])
+
+## build queued cache entries until budget_us microseconds are used
+static func warm_step(budget_us: int) -> void:
+	if _warm.is_empty():
+		return
+	if _wp == null:
+		_wp = Painter.new()
+	var t0 = Time.get_ticks_usec()
+	while not _warm.is_empty() and Time.get_ticks_usec() - t0 < budget_us:
+		var w = _warm.pop_front()
+		if w[0] == 'm':
+			_mon_body(_wp, w[1], w[2], w[3], w[4])
+		else:
+			_hero_body(_wp, w[1], w[2], w[3])
