@@ -1,0 +1,161 @@
+extends Node2D
+## Builds the scene: map, glow layers, Y-sorted actors, lighting, camera and the UI.
+
+const ZONE_TINT := [Color(0.88, 0.9, 1.0), Color(0.82, 0.76, 0.94), Color(0.78, 0.58, 0.68), Color(0.86, 0.86, 1.0)]
+
+var world_map: WorldMap
+var windows: Node2D
+var ground: Node2D
+var actors: Node2D
+var glow: Node2D
+var texts: Node2D
+var cam: Camera2D
+var tint: CanvasModulate
+var light: PointLight2D
+var hero: Node2D
+var ui: Control
+
+func _ready() -> void:
+	RenderingServer.set_default_clear_color(Color('#122046'))
+	world_map = WorldMap.new()
+	add_child(world_map)
+	windows = _fx('windows')
+	ground = _fx('ground')
+	actors = Node2D.new()
+	actors.y_sort_enabled = true
+	add_child(actors)
+	glow = _fx('glow')
+	texts = _fx('text')
+	hero = _actor('hero')
+	_actor('pet')
+	tint = CanvasModulate.new()
+	tint.color = ZONE_TINT[0]
+	add_child(tint)
+	# a soft warm light that follows the hero
+	light = PointLight2D.new()
+	light.texture = Painter.glow_texture()
+	light.texture_scale = 1.6
+	light.energy = .45
+	light.color = Color('#ffe2b0')
+	add_child(light)
+	cam = Camera2D.new()
+	add_child(cam)
+	cam.make_current()
+	cam.position = Data.CORE
+	W.spawned.connect(_on_spawn)
+	W.map_changed.connect(_on_map)
+	var layer = CanvasLayer.new()
+	add_child(layer)
+	ui = preload('res://scripts/ui.gd').new()
+	layer.add_child(ui)
+	ui.menu()
+	if '--test' in OS.get_cmdline_user_args():
+		_self_test()
+
+## smoke test: godot --path . -- --test  (plays a little, opens every menu, saves screenshots to user://)
+func _self_test() -> void:
+	var shot := func(n: String):
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png('user://test_%s.png' % n)
+		print('shot ', n)
+	await get_tree().create_timer(.5).timeout
+	await shot.call('menu')
+	ui._start(true)
+	G.S.lv = 12; G.S.gold = 99999; G.S.stone = 999; G.S.tk = 30; G.S.pts = 5
+	for i in 12:
+		G.S.bag.append(G.make_item(12, i % 4))
+	G.S.eq.w.plus = 9
+	await get_tree().create_timer(6).timeout
+	await shot.call('zone_a')
+	for i in 8:
+		W.skill(i)
+	await get_tree().create_timer(.25).timeout
+	await shot.call('skills_fx')
+	ui.open_bag(); await shot.call('bag')
+	ui.show_item(G.S.eq.w.id); ui._forge(G.S.eq.w.id)
+	await get_tree().create_timer(1.4).timeout
+	await shot.call('forge')
+	ui.open_stat(); await shot.call('stat')
+	ui.open_skills(); await shot.call('skilltab')
+	ui.open_map(); await shot.call('map')
+	ui.open_gacha(); ui._pull(10)
+	await get_tree().create_timer(1.6).timeout
+	await shot.call('gacha')
+	ui.modal.visible = false
+	ui.open_pick(); ui._pick_group(0); await shot.call('pick')
+	ui.close_sheet()
+	W.travel(2)
+	await get_tree().create_timer(4).timeout
+	await shot.call('boss')
+	W.enter(0)
+	await get_tree().create_timer(5).timeout
+	await shot.call('dungeon')
+	W.travel(1)
+	await get_tree().create_timer(4).timeout
+	await shot.call('zone_d')
+	print('TEST DONE lv=%d kills=%d' % [G.S.lv, G.S.kills])
+	get_tree().quit()
+
+func _fx(kind: String) -> Node2D:
+	var n = Node2D.new()
+	n.set_script(preload('res://scripts/fx.gd'))
+	n.layer = kind
+	add_child(n)
+	return n
+
+func _actor(kind: String, m := {}) -> Node2D:
+	var n = Node2D.new()
+	n.set_script(preload('res://scripts/actor.gd'))
+	actors.add_child(n)
+	n.setup(kind, m)
+	return n
+
+func _on_spawn(m: Dictionary) -> void:
+	_actor('mon', m)
+
+func _on_map() -> void:
+	if W.dun != null:
+		world_map.show_floor(Data.DUN[W.dun.i].theme, W.walls, W.props)
+	else:
+		world_map.show_outdoors()
+	windows.queue_redraw()
+
+func _process(dt: float) -> void:
+	if not ui.modal_open():
+		_keys()
+		W.update(dt)
+	var vs = get_viewport_rect().size
+	cam.zoom = Vector2.ONE * (2.5 if vs.x < 600 else 3.2)
+	var hx = vs.x / 2 / cam.zoom.x; var hy = vs.y / 2 / cam.zoom.y
+	var tx: float = clamp(W.H.x, hx, Data.WW - hx); var ty: float = clamp(W.H.y - 8, hy, Data.WH - hy)
+	var k = 1 - pow(.86, dt * 60)
+	cam.position += (Vector2(tx, ty) - cam.position) * k
+	cam.offset = Vector2(randf_range(-6, 6), randf_range(-6, 6)) * W.shake / cam.zoom.x if W.shake > 0 else Vector2.ZERO
+	tint.color = tint.color.lerp(ZONE_TINT[W.zone], min(1, dt * 3))
+	light.position = Vector2(W.H.x, W.H.y - 8)
+
+var _key_joy = false
+func _keys() -> void:
+	var x = int(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) - int(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT))
+	var y = int(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) - int(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP))
+	if x != 0 or y != 0:
+		var v = Vector2(x, y).normalized()
+		W.joy = {x = v.x, y = v.y, mag = 1.0}
+		_key_joy = true
+	elif _key_joy:
+		W.joy = null
+		_key_joy = false
+
+func _unhandled_key_input(e: InputEvent) -> void:
+	if not (e is InputEventKey and e.pressed and not e.echo) or ui.modal_open():
+		return
+	match e.keycode:
+		KEY_1, KEY_2, KEY_3, KEY_4:
+			W.skill(G.S.slots[e.keycode - KEY_1])
+		KEY_Q:
+			W.drink()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		if W.running:
+			G.save()

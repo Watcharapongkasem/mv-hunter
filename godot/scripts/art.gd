@@ -1,0 +1,495 @@
+class_name Art
+## Hero, gear, monsters and pets. Every function draws around the origin (feet) with a Painter.
+## Ported from js/14-art-gear.js, 15-art-forge.js, 16-art-monsters.js
+
+static func fm(x: float) -> float:
+	return x - floor(x)
+
+static func hsh(n: float) -> float:
+	return Data.hsh(n)
+
+# ---------- sword ----------
+static func sword(p: Painter, it: Dictionary, t: float) -> void:
+	var v: int = int(it.id) % 3
+	var r: int = it.r
+	var cols: Array = Data.BLADE[r][v]
+	var b: String = cols[0]; var e: String = cols[1]; var g: String = cols[2]
+	var pt = Data.tier(it.plus)
+	var c: String = Data.AURA[pt]
+	var ln: float = [22, 26, 30, 33][r] + (-1 if v == 2 else 2 if v == 1 else 0)
+	if pt >= 2:
+		for i in 4:
+			p.glow(8 + ln * i / 3.0, -2 if v == 1 else 0, 6 + pt * 1.7 + sin(t * 7 + i) * 1.5, c, .2 + pt * .08)
+	if pt >= 3:
+		for i in 7 + pt * 2:
+			var q = fm(t * 1.6 + hsh(i)); var x = 7 + ln * hsh(i + 9); var s = (1 - q) * (4.5 if pt == 4 else 3.2)
+			var cc = ('#ff8a1faa' if i % 3 else '#ffe45caa') if pt == 4 else '#b04bffaa'
+			p.tri([[x - s, 0], [x - q * 7, (-1 if i % 2 else 1) * (3 + q * (8 + pt * 2))], [x + s, 0]], cc)
+	var path: Array
+	if v == 0:
+		path = [[6, -2.6], [ln, -2.4 - r * .35], [ln + 7, 0], [ln, 2.4 + r * .35], [6, 2.6]]
+	elif v == 1:
+		path = [[6, -2], [ln * .55, -4.5], [ln, -8], [ln + 7, -11.5], [ln + 1, -4], [ln * .62, 0], [6, 2]]
+	else:
+		path = [[6, -2.5], [ln - 9, -4 - r * .5], [ln - 3, -7 - r * .6], [ln + 4, -5], [ln + 2, 4 + r * .5], [ln - 8, 4.5], [6, 2.5]]
+	p.tri(path, b)
+	# a darker back half gives the blade some volume
+	if v == 0:
+		p.tri([[6, 0], [ln + 7, 0], [ln, 2.4 + r * .35], [6, 2.6]], '#00000022')
+	var mid: Array = [[7, -.3], [ln * .58, -2.3], [ln + 4, -8.8]] if v == 1 else [[7, 0], [ln + (-1 if v == 2 else 3), -1.5 if v == 2 else 0]]
+	p.line(mid, e, 1)
+	if r >= 2:
+		for i in range(1, r + 1):
+			var x = 9 + i * (ln - 12) / (r + 1); var y = -i * 1.4 if v == 1 else 0.0
+			p.tri([[x - 2, y], [x, y - 2], [x + 2, y], [x, y + 2]], '#fff' if r == 3 else e)
+	if r == 3:
+		if v == 0:
+			p.tri([[12, -3], [17, -8], [19, -3]], b); p.tri([[12, 3], [17, 8], [19, 3]], b)
+		elif v == 1:
+			for i in 4:
+				p.tri([[11 + i * 6, 1 - i * 1.7], [13 + i * 6, 5 - i * 1.9], [16 + i * 6, -.5 - i * 1.7]], '#ffb020')
+		else:
+			p.line([[ln - 6, -7], [ln + 8, -9], [ln + 3, -2], [ln + 9, 2]], '#e6f9ff', 1.2)
+	var guard: String = ['#8a5a2b', '#cbd5e1', '#ffd23f', '#ffd23f'][r]
+	p.line([[4, -4 - r], [4, 4 + r]], guard, 2.4)
+	if r >= 2:
+		p.line([[4, -4 - r], [7, -6 - r]], guard, 1.8); p.line([[4, 4 + r], [7, 6 + r]], guard, 1.8)
+	p.oval(4, 0, 1.6, 1.6, ['', '#2fc4ff', '#ff3b5c', '#7ff5ff'][r] if r else g)
+	p.line([[-3, 0], [3, 0]], g, 3)
+	p.oval(-4, 0, 1.7, 1.7, guard)
+	if pt:
+		var q = fm(t * .9)
+		p.star(7 + ln * q, -q * 9 if v == 1 else 0.0, 2 + pt * .7 * sin(q * 3.14), '#fff')
+	if pt >= 2:
+		var a0 = p.alpha
+		for i in pt * 2:
+			var q = fm(t * (.7 + hsh(i) * .6) + hsh(i + 3))
+			p.alpha = a0 * (1 - q)
+			p.star(6 + ln * hsh(i + 5), (hsh(i + 1) - .5) * 14 - q * 12, 1.2 + pt * .35, '#fff' if i % 2 else c)
+		p.alpha = a0
+	if pt == 4:
+		var k = floorf(t * 12)
+		for j in 2:
+			var pts = []
+			for i in 6:
+				pts.append([6 + ln * i / 5.0, (hsh(k + i * 3 + j * 17) - .5) * 13 + (-i * 1.7 if v == 1 else 0.0)])
+			p.line(pts, '#fff' if j else '#ffe45c', .9)
+
+# ---------- swordsman body; origin at the feet ----------
+static func body(p: Painter, a, t: float, moving: bool, flash: bool) -> void:
+	var r: int = a.r if a else 0
+	var v: int = int(a.id) % 3 if a else 0
+	var cl: Array = Data.CLOTH[r][v] if a else ['#cbd5e1', '#64748b', '#475569', '#161017']
+	var bodyc: String = cl[0]; var trim: String = cl[1]; var cape: String = cl[2]; var hair: String = cl[3]
+	var pt = Data.tier(a.plus) if a else 0
+	var c: String = Data.AURA[pt]
+	var leg = sin(t * 13) * 4 if moving else 0.0
+	var sway = sin(t * 6) * 2
+	var W_ = func(x): return '#ffffff' if flash else x
+	if pt >= 2:
+		var a0 = p.alpha
+		p.alpha = a0 * .85
+		p.ellipse_line(0, 0, 17 + sin(t * 5) * 2, 7, c, 2 if pt == 4 else 1.4)
+		if pt >= 3:
+			for i in 8:
+				var g = t * (1.8 if pt == 4 else 1.1) + i * .785
+				p.star(cos(g) * 20, sin(g) * 8, 1.8, '#fff' if i % 2 else c)
+		p.alpha = a0
+		p.glow(0, -17, 24 + pt * 4 + sin(t * 6) * 2, c, .18 + pt * .08)
+	if pt == 4:
+		p.grad_rect(-15, -62, 30, 62, '#ffc21a00', '#ffc21a66')
+	if r == 3:
+		var w = sin(t * 4) * 3
+		for s in [-1, 1]:
+			for i in 4:
+				p.tri([[s * 3, -18 + i], [s * (25 - i * 3), -34 + i * 8 + w], [s * (15 - i * 2), -20 + i * 5]], cape + 'bb')
+	else:
+		if v == 2 and r:
+			p.tri([[-7, -22], [-17 - sway, -1], [-8, -3], [1, -1], [-1, -12]], cape)
+		else:
+			p.tri([[-6, -22], [-14 - r * 2 - sway, -3], [-3, -7]], cape)
+	var boot: String = trim if r >= 2 else '#0b1024'
+	for s in [-1, 1]:
+		var x: float = s * 4 - s * leg
+		p.line([[s * 3, -8], [x, 0]], W_.call(bodyc if r >= 2 else '#17224a'), 3.6)
+		p.line([[x, -1], [x + 1.8, 0]], boot, 3.6)
+	if v == 2:
+		p.tri([[-7, -20], [-3.5, -21.2], [0, -21.5], [3.5, -21.2], [7, -20], [10, -4], [-10, -4]], W_.call(bodyc))
+	else:
+		var wide = 1 if v == 1 and r else 0
+		p.round_rect(-7 - wide, -21, 14 + wide * 2, 15, 3 if v == 1 else 5, W_.call(bodyc))
+	# soft shading on the right side of the torso
+	p.tri([[2, -20], [7, -19], [7, -7], [2, -6]], '#00000018')
+	if r == 0:
+		if v == 0:
+			p.line([[-6, -17], [6, -17]], '#fff', 1.6); p.line([[-3, -21], [0, -18], [3, -21]], trim, 1.6)
+		if v == 1:
+			p.line([[-5, -20], [5, -9]], trim, 2.4)
+		if v == 2:
+			p.line([[0, -20], [0, -5]], trim, 1.4)
+			for y in [-17, -13, -9]:
+				p.oval(2.5, y, .9, .9, trim)
+	if r > 0 and v == 0:
+		p.line([[-4, -21], [3, -10]], trim, 2); p.line([[4, -21], [-3, -10]], trim, 2)
+	if r > 0 and v == 1:
+		p.tri([[-5, -19], [5, -19], [3, -11], [0, -9], [-3, -11]], trim)
+		p.oval(0, -15, 2, 2, '#7ff5ff' if r == 3 else bodyc)
+		for s in [-1, 1]:
+			p.oval(s * 9, -19, 3.5 + r * .6, 3.5 + r * .4, W_.call(trim))
+			if r >= 2:
+				p.tri([[s * 8, -21], [s * 15, -27 - r], [s * 12, -18]], trim)
+	if r > 0 and v == 2:
+		p.line([[0, -20], [0, -5]], trim, 1.4); p.line([[-10, -5], [10, -5]], trim, 1.8)
+	p.line([[-7, -10.5], [7, -10.5]], trim, 2)
+	if r >= 2:
+		p.oval(0, -10.5, 2.2, 2.2, '#7ff5ff')
+	p.oval(0, -28, 8.5, 8.5, W_.call('#f1c29a'))
+	p.oval(-3.5, -24.5, 1.8, 1.1, '#ff9a8a66') # cheek
+	p.arc_fill(0, -30, 9, 3.05, 6.35, hair)
+	if r == 0:
+		p.tri([[-8, -31], [-14, -35], [-6, -37]], hair)
+		p.line([[-8.5, -33], [8.5, -33]], trim if v == 2 else cape, 2)
+		if v == 1:
+			p.line([[-8, -34], [8, -34]], bodyc, 4); p.line([[4, -33], [13, -32]], bodyc, 2.4)
+	elif v == 0:
+		p.tri([[-8, -31], [-15, -36], [-7, -37]], hair)
+		p.tri([[-4, -37], [-2, -44 - r], [3, -38]], hair)
+		p.line([[-8.5, -33], [8.5, -33]], trim, 2)
+		if r >= 2:
+			p.oval(0, -34, 2, 2, '#7ff5ff'); p.line([[-8, -33], [-16, -28 + sway]], cape, 2)
+	elif v == 1:
+		p.arc_fill(0, -31, 10, 3.14, 6.28, bodyc)
+		p.line([[-10, -31], [10, -31]], trim, 2)
+		p.tri([[-2, -39], [0, -46 - r * 2], [3, -39]], cape if r >= 2 else trim)
+		if r >= 2:
+			p.tri([[-8, -35], [-15, -45], [-4, -39]], trim); p.tri([[8, -35], [15, -45], [4, -39]], trim)
+	else:
+		p.arc_fill(-1, -30, 11, 2.4, 6.1, cape)
+		p.tri([[-8, -37], [-15, -34], [-10, -27]], cape)
+		p.line([[-3, -24], [8, -24]], bodyc if r == 1 else trim, 3.5)
+		if r >= 2:
+			p.tri([[-2, -40], [1, -47], [5, -40]], trim)
+	var eye = '#0bd6ff' if r == 3 else '#222'
+	p.oval(2, -27.5, 1.2, 1.7, eye); p.oval(6, -27.5, 1.2, 1.7, eye)
+	p.oval(2.4, -28.2, .45, .45, '#fff'); p.oval(6.4, -28.2, .45, .45, '#fff')
+	if r == 3:
+		p.ellipse_line(0, -45 + sin(t * 3), 7, 2.4, trim, 1.5)
+		p.glow(0, -45, 10, trim, .5)
+	if pt >= 2:
+		var a0 = p.alpha
+		for i in pt * 2:
+			var q = fm(t * (.6 + hsh(i) * .5) + hsh(i + 7))
+			p.alpha = a0 * (1 - q)
+			p.star((hsh(i + 2) - .5) * 30, -2 - q * 38, 1 + pt * .35, c if i % 3 else '#fff')
+		p.alpha = a0
+	elif pt:
+		var q = fm(t * .8)
+		p.star(-5 + q * 10, -20 + q * 12, sin(q * 3.14) * 2.5, '#fff')
+
+# ---------- the hero, at the origin ----------
+static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool, behind: bool) -> void:
+	var w: Dictionary = S.eq.w
+	var pt = Data.tier(w.plus)
+	var wc: String = Data.AURA[pt] if pt >= 2 else Data.BLADE[w.r][int(w.id) % 3][0]
+	p.save()
+	p.scale(Data.K, Data.K)
+	p.oval(0, 0, 11, 4, '#0006')
+	p.ellipse_line(0, 0, 14, 5.5, '#ffe45c', 1.5)
+	if dead:
+		p.rotate(-1.4); p.alpha = .7
+	elif behind:
+		p.alpha = .6
+	if H.rage > 0:
+		p.glow(0, -16, 34 + sin(T * 14) * 4, '#ff4a1f', .75)
+	if H.shield > 0:
+		p.ellipse_line(0, -19, 23, 28, '#8ff4ff', 2.5)
+		p.glow(0, -19, 34, '#6fe8ff', .4)
+	var bob = absf(sin(T * 13)) * 3 if H.moving else sin(T * 3)
+	p.translate(0, -bob)
+	p.scale(cos(H.spin * 32) if H.spin > 0 else H.face, 1)
+	body(p, S.eq.a, T, H.moving, H.flash > 0)
+	var sw: float = 1 - H.swing / .22 if H.swing > 0 else 0.0
+	var ang = -2 + sw * 3.2 if H.swing > 0 else -.75
+	p.translate(7, -15)
+	if H.swing > 0:
+		var R: float = 24 + w.r * 3 + pt * 2
+		var a0 = p.alpha
+		p.alpha = a0 * .75
+		p.arc(0, 0, R, -2, ang, wc, 6 + pt * 2.5)
+		p.arc(0, 0, R, -2, ang, '#fff', 2)
+		if pt >= 3:
+			p.arc(0, 0, R + 8, -1.8, ang, '#ff6a1f' if pt == 4 else '#ff5ad0', 3)
+		p.alpha = a0
+	p.rotate(ang)
+	sword(p, w, T)
+	p.oval(0, 0, 3, 3, '#f1c29a')
+	p.restore()
+	var n = 'Lv%d นักดาบ' % S.lv + (' ✦+%d' % w.plus if w.plus >= 4 else '')
+	p.text(n, 0, 8, 5, Data.AURA[pt] if pt >= 2 else '#fff', '#10173a', 1.5)
+
+# ---------- gear pictures for the bag / forge ----------
+static func gear(p: Painter, it: Dictionary, t: float) -> void:
+	var pt = Data.tier(it.plus)
+	if it.s == 'w':
+		p.save(); p.rotate(-.75); p.translate(-17, 4 if int(it.id) % 3 == 1 else 0); sword(p, it, t); p.restore()
+	elif it.s == 'a':
+		p.save(); p.translate(0, 21); body(p, it, t, false, false); p.restore()
+	else:
+		var c: String = ['#c9ced6', '#d98a4a', '#ffd23f', '#ffb020'][it.r]
+		var gem: String = [['#64748b', '#ef4444', '#22c55e'], ['#38bdf8', '#fb7185', '#a3e635'], ['#a855f7', '#f97316', '#06b6d4'], ['#fff', '#ff2d55', '#22d3ee']][it.r][int(it.id) % 3]
+		if pt >= 2:
+			p.glow(0, 0, 22 + sin(t * 6) * 2, Data.AURA[pt], .6)
+		p.ellipse_line(0, 5, 11, 10, c, 3 + it.r * .6)
+		var s: float = 4 + it.r * 1.3
+		p.tri([[-s, -6], [-s * .5, -6 - s], [s * .5, -6 - s], [s, -6], [0, -1]], gem)
+		p.line([[-s * .5, -5 - s], [s * .5, -5 - s]], '#fff', 1)
+		if it.r == 3:
+			p.tri([[-9, -4], [-15, -13], [-5, -8]], c); p.tri([[9, -4], [15, -13], [5, -8]], c)
+		for i in pt * 2:
+			var g = t * 1.5 + i * TAU / (pt * 2)
+			p.star(cos(g) * 18, sin(g) * 15, 1.2 + pt * .4, Data.AURA[pt])
+
+# ---------- monsters ----------
+static func eyes(p: Painter, x: float, y: float, c := '#ffe14a', r := 1.5, gap := 4.0) -> void:
+	p.oval(x, y, r, r * 1.15, c)
+	p.oval(x + gap, y, r, r * 1.15, c)
+
+static func monster(p: Painter, m: Dictionary, S: Dictionary, T: float, behind: bool) -> void:
+	var f: bool = m.flash > 0
+	var is_boss: bool = m.type == 'boss'
+	var d: Dictionary = Data.MT[m.type]
+	var s = 2.8 if is_boss else 2.2 if m.warden else 1.45 if m.elite else 1.0
+	p.save()
+	p.scale(Data.K, Data.K)
+	p.save()
+	p.oval(0, 1, 13 * s, 4 * s, '#0006')
+	if not d.fly and behind:
+		p.alpha = .55
+	if m.elite: p.glow(0, -14, 34, '#ffd23f', .7)
+	if m.warden: p.glow(0, -30, 66, '#ff3bd0', .6)
+	if is_boss: p.glow(0, -40, 80, '#c026d3', .45)
+	var lg = sin(m.lunge * 16) * 5 if m.lunge > 0 else 0.0
+	p.translate(lg * m.face, 0)
+	p.scale(s * m.face, s)
+	var hop = absf(sin(m.ph)) * 3 if m.moving else 0.0
+	var k = sin(m.ph * 1.2) * 4 if m.moving else 0.0
+	if Data.TINT.has(m.type):
+		var c: String = '#ffffff' if f else Data.TINT[m.type][m.v]
+		_draw_mon(p, m, c, k, T)
+	elif m.type == 'monkey' or is_boss:
+		p.translate(0, -hop * (.4 if is_boss else 1.0))
+		var c: String = '#ffffff' if f else ('#4a2a66' if is_boss else ['#8a5598', '#9a5a3a', '#4a6a9a'][m.v])
+		p.line([[-6, -6], [-15, -6], [-16, -20], [-10, -18]], c, 2.5)
+		p.oval(-1, -8, 8, 7, c); p.oval(-5, -2, 3, 3, c); p.oval(5, -2, 3, 3, c)
+		p.oval(0, -19, 3, 3, c); p.oval(13, -19, 3, 3, c)
+		p.oval(6.5, -17, 7, 6.5, c); p.oval(7.5, -15.5, 5, 4.5, '#eac7da')
+		p.oval(5.5, -17, 1.4, 1.6, '#12e6f5'); p.oval(10, -17, 1.4, 1.6, '#12e6f5')
+		if is_boss:
+			p.tri([[0, -22], [1, -32], [5, -26], [7, -35], [9, -26], [13, -32], [13, -22]], '#ffd23f')
+			p.tri([[-4, -12], [-12, -24], [-7, -22], [-6, -30], [0, -17]], '#6ff0ff')
+	elif m.type == 'bird':
+		var y = -26 + sin(m.ph * .5) * 3; var w = sin(m.ph * 1.6) * 11
+		var c: String = '#ffffff' if f else ['#3b2f6b', '#6b2f3f', '#1f5a5a'][m.v]
+		p.tri([[-3, y], [-17, y - w - 3], [-8, y + 5]], c); p.tri([[1, y], [-4, y - w - 10], [7, y + 2]], c)
+		p.oval(0, y, 8, 6, c); p.oval(7, y - 3, 5, 4.5, c)
+		p.tri([[11, y - 4], [17, y - 2], [11, y]], '#ffb52e'); p.oval(8, y - 4, 1.4, 1.5, '#ff4d6d')
+	elif m.type == 'lizard':
+		var c: String = '#ffffff' if f else ['#66804f', '#8a6a45', '#4f6f80'][m.v]
+		var kk = sin(m.ph * .6) * (3.0 if m.moving else 0.0)
+		p.line([[-10, -6], [-18, -4 + kk], [-27, -7 - kk]], c, 4)
+		p.line([[-7, -6], [-7 + kk, 0]], c, 3); p.line([[6, -6], [6 - kk, 0]], c, 3)
+		p.oval(0, -8, 13, 7, c); p.oval(14, -10, 7, 5, c); p.oval(16, -12, 1.4, 1.4, '#ffe14a')
+		for x in [-8, -1, 6]:
+			p.tri([[x - 5, -11], [x - 1, -22], [x + 4, -18], [x + 5, -11]], '#b4bcc9')
+	else: # snake
+		var c: String = '#ffffff' if f else ['#2fae8f', '#b0502f', '#7a4ac0'][m.v]
+		var pts = []
+		for i in 7:
+			pts.append([-20 + i * 4.5, -4 + sin(m.ph * .7 + i) * 3.5])
+		pts.append([8, -13]); pts.append([7, -19])
+		p.line(pts, c, 6); p.line(pts, '#ffffff66', 1.5)
+		p.oval(9, -21, 7, 5.5, c); p.oval(11, -23, 1.4, 1.8, '#ff3b5c'); p.line([[15, -20], [20, -19]], '#ff5a7a', 1)
+	var top: float = 112.0 if is_boss else ((118.0 if d.fly else 102.0) if m.warden else d.h * (1.4 if m.elite else 1.0))
+	if m.ice > 0:
+		p.oval(0, -26 if d.fly else -14, 18, 19, '#bff4ff99')
+		p.tri([[-14, 0], [-10, -14], [-6, 0]], '#e8fcffcc'); p.tri([[7, 0], [13, -19], [17, 0]], '#e8fcffcc')
+	p.restore()
+	var bw = 70.0 if is_boss or m.warden else 26.0
+	var bh = 6.0 if is_boss else 3.0
+	p.round_rect(-bw / 2 - .5, -top - .5, bw + 1, bh + 1, 1.5, '#000a')
+	var frac: float = max(0, m.hp / m.max)
+	if frac > 0:
+		p.grad_rect(-bw / 2, -top, bw * frac, bh, '#ffe98a' if m.elite else '#ff8aa0', '#e0a800' if m.elite else '#d61f45')
+	var name = ('จ่า ' if m.elite else '') + ((d.n + ' ') if is_boss else (m.warden + ' ') if m.warden else '') + 'Lv%d' % m.lv
+	p.text(name, 0, -top - 3, 12 if is_boss else 9, '#ff8a8a' if m.lv > S.lv + 2 else '#ffd23f' if m.elite else '#fff', '#10173a', 2.5)
+	p.restore()
+
+static func _draw_mon(p: Painter, m: Dictionary, c: String, k: float, T: float) -> void:
+	match m.type:
+		'dog':
+			p.line([[-11, -12], [-19, -20 + sin(m.ph) * 3]], c, 3.5)
+			for q in [[-8, k], [-3, -k], [6, k], [10, -k]]:
+				p.line([[q[0], -8], [q[0] + q[1], 0]], c, 3)
+			p.oval(0, -11, 12, 6.5, c)
+			p.tri([[-10, -15], [-6, -21], [-3, -16], [1, -22], [4, -16]], c)
+			p.oval(11, -17, 6.5, 6, c)
+			p.tri([[8, -21], [7, -30], [13, -22]], c); p.tri([[13, -22], [17, -29], [17, -19]], c); p.tri([[14, -18], [23, -15], [14, -12]], c)
+			p.oval(22, -15, 1.4, 1.4, '#111'); eyes(p, 11, -19, '#ff3b3b', 1.3, 4); p.line([[16, -13], [17, -11]], '#fff', 1)
+		'slime':
+			var s = sin(m.ph * .8) * (.18 if m.moving else .07)
+			p.save(); p.scale(1 + s, 1 - s)
+			var pts = []
+			for i in 17: # body: a soft dome
+				var a = PI + PI * i / 16.0
+				pts.append([cos(a) * 14.5, sin(a) * 24 * (0.92 + .08 * cos(a))])
+			p.tri(pts, c + 'dd')
+			p.oval(-5, -18, 3, 4.5, '#ffffff88'); p.oval(-6.5, -20, 1.2, 1.6, '#ffffffcc')
+			eyes(p, 1, -12, '#fff', 3, 8); eyes(p, 2, -11.5, '#101030', 1.5, 8)
+			p.line([[2, -6], [5, -4.5], [8, -6]], '#101030', 1.2)
+			p.restore(); p.oval(-17, -1, 3, 1.8, c)
+		'bat':
+			var y = -25 + sin(m.ph * .5) * 3; var w = sin(m.ph * 1.8) * 9
+			for s in [-1, 1]:
+				p.tri([[s * 4, y], [s * 14, y - 11 - w], [s * 24, y - 4 - w], [s * 19, y - 1 - w * .5], [s * 17, y + 5], [s * 12, y + 2], [s * 8, y + 7], [s * 4, y + 3]], c)
+			p.oval(0, y, 6.5, 7.5, c)
+			p.tri([[-5, y - 4], [-6, y - 14], [-1, y - 7]], c); p.tri([[5, y - 4], [6, y - 14], [1, y - 7]], c)
+			eyes(p, -2.5, y - 2, '#ffdf3b', 1.5, 5)
+			p.tri([[-2, y + 2], [-1, y + 6], [0, y + 2]], '#fff'); p.tri([[1, y + 2], [2, y + 6], [3, y + 2]], '#fff')
+		'spider':
+			for i in 4:
+				for s in [-1, 1]:
+					var dd = (k if i % 2 else -k) * .6
+					p.line([[s * 5, -10], [s * (11 + i * 3.5) + dd, -20 + i * 2.5], [s * (13 + i * 4.5) + dd, 0]], c, 1.8)
+			p.oval(-5, -13, 10, 9, c)
+			p.tri([[-8, -18], [-5, -12], [-2, -18]], '#ff3b5c'); p.tri([[-8, -8], [-5, -13], [-2, -8]], '#ff3b5c')
+			p.oval(7, -10, 6.5, 6, c)
+			for q in [[6, -13], [10, -13], [5, -9], [11, -9], [8, -11]]:
+				p.oval(q[0], q[1], 1.1, 1.1, '#7ff5ff')
+			p.line([[9, -5], [10, -2]], '#fff', 1.2); p.line([[13, -6], [14, -3]], '#fff', 1.2)
+		'toad':
+			var b = absf(sin(m.ph * .7)) * 5 if m.moving else 0.0
+			p.line([[-9, -6], [-15, -2 + b * .3], [-6, 0]], c, 4); p.line([[9, -6], [11, 0], [16, 0]], c, 3)
+			p.translate(0, -b)
+			p.oval(0, -10, 13, 10, c); p.oval(5, -6, 8 + sin(m.ph * .5) * 1.5, 5, '#e8efb0')
+			p.oval(1, -20, 4.5, 4.5, c); p.oval(10, -19, 4.5, 4.5, c)
+			eyes(p, 2, -20.5, '#ffd21a', 2.4, 9); eyes(p, 2.5, -20.5, '#111', .9, 9)
+			p.line([[4, -11], [14, -12]], '#26340f', 1.3)
+			for q in [[-7, -13], [-3, -6], [-9, -7], [-2, -15]]:
+				p.oval(q[0], q[1], 1.6, 1.4, '#d8ff5a')
+		'shroom':
+			p.line([[-4, -5], [-5 + k * .5, 0]], '#d9c8a8', 3.5); p.line([[4, -5], [5 - k * .5, 0]], '#d9c8a8', 3.5)
+			p.round_rect(-7, -17, 14, 14, 6, '#f2e6cc')
+			eyes(p, 0, -11, '#3a1020', 1.4, 5); p.line([[0, -6], [5, -7]], '#3a1020', 1)
+			p.save() # cap: half ellipse 15 x 13; p.translate(0, -17); p.scale(1, 13.0 / 15.0); p.arc_fill(0, 0, 15, PI, TAU, c); p.restore()
+			p.oval(0, -17, 15, 2.5, c)
+			for q in [[-8, -21, 2.6], [1, -26, 3], [9, -20, 2.2], [-1, -19, 1.5]]:
+				p.oval(q[0], q[1], q[2], q[2] * .8, '#fff7e0')
+			for i in 3:
+				var q = fm(T * .5 + i / 3.0)
+				p.oval(-10 + i * 10 + sin(q * 9) * 3, -30 - q * 12, 1.4, 1.4, '#c8ff7acc' if q < .5 else '#c8ff7a55')
+		'crab':
+			for s in [-1, 1]:
+				for i in 3:
+					p.line([[s * 8, -8], [s * (15 + i * 3), -11 + i * 2 + (k if i % 2 else -k) * .4], [s * (17 + i * 3), 0]], c, 2.2)
+				p.line([[s * 10, -13], [s * 17, -20]], c, 3.5)
+				var o = 2 + absf(sin(m.ph * .5)) * 3
+				p.tri([[s * 14, -20], [s * 23, -30], [s * 18, -23]], c)
+				p.tri([[s * 14, -20], [s * (23 + o), -23], [s * 18, -18]], c)
+			p.oval(0, -10, 14, 9, c); p.oval(0, -13, 10, 4.5, '#ffffff2c')
+			for x in [-4, 4]:
+				p.line([[x, -17], [x, -23]], c, 1.8); p.oval(x, -24, 2.3, 2.3, '#fff'); p.oval(x + .6, -24, 1, 1, '#111')
+			p.line([[-4, -7], [0, -5], [4, -7]], '#3a1008', 1.2)
+		'ghost':
+			var y = sin(m.ph * .35) * 3 - 4
+			p.save(); p.translate(0, y)
+			var a0 = p.alpha
+			p.alpha = a0 * .92
+			var pts = [[-11, -6], [-11, -27]]
+			for i in 9:
+				var a = PI + PI * i / 8.0
+				pts.append([cos(a) * 11, -27 + sin(a) * 12])
+			pts.append([11, -6])
+			for i in 4:
+				pts.append([8 - i * 6, -12 + sin(T * 6 + i) * 2]); pts.append([5 - i * 6, -5])
+			p.tri(pts, c)
+			for yy in [-17, -13]:
+				p.line([[-7, yy], [6, yy]], '#8894c8', 1)
+			p.line([[-9, -33], [-6, -30]], '#e0304a', 1.4); p.line([[-6, -33], [-9, -30]], '#e0304a', 1.4)
+			p.oval(0, -27, 2.6, 3.6, '#1b1440'); p.oval(7, -27, 2.6, 3.6, '#1b1440'); eyes(p, 0, -27, '#ff4d8a', 1, 7)
+			p.oval(4, -20, 2, 2.8, '#1b1440')
+			p.alpha = a0
+			p.restore()
+			for i in 2:
+				var g = T * 2 + i * 3.14
+				p.save(); p.translate(cos(g) * 18, -22 + sin(g) * 6 + y); p.rotate(g)
+				p.rect(-3, -4, 6, 8, '#fff'); p.line([[-2, -1], [2, -1]], '#667', .7)
+				p.restore()
+		'golem':
+			p.line([[-8, -9], [-9 + k * .6, 0]], '#4a525f', 4.5); p.line([[8, -9], [9 - k * .6, 0]], '#4a525f', 4.5)
+			p.round_rect(-13, -27, 26, 19, 3, c)
+			p.line([[-11, -21], [11, -21]], '#00000044', 1.2); p.line([[-11, -14], [11, -14]], '#00000044', 1.2)
+			for s in [-1, 1]:
+				var y = -12 + sin(m.ph * .6 + s) * 2
+				p.line([[s * 13, -23], [s * 19, y]], '#4a525f', 3.5)
+				p.rect(s * 19 - 5, y - 3, 10, 10, c)
+			p.rect(-8, -39, 17, 11, c); p.rect(-5, -36, 12, 4, '#14100c')
+			eyes(p, -1, -34, '#6fffd0', 1.6, 5)
+			p.tri([[-3, -27], [1, -21], [5, -27]], '#6fffd0')
+			p.glow(1, -25, 8, '#6fffd0', .5)
+		'eye':
+			var y = -27 + sin(m.ph * .4) * 3
+			for i in 5:
+				var x = -10 + i * 5
+				p.line([[x * .7, y + 8], [x + sin(T * 5 + i) * 3, y + 16], [x + sin(T * 5 + i + 1) * 4, y + 22]], c, 2)
+			for i in 6:
+				var g = T * .8 + i * 1.047
+				p.tri([[cos(g - .25) * 12, y + sin(g - .25) * 12], [cos(g) * 19, y + sin(g) * 19], [cos(g + .25) * 12, y + sin(g + .25) * 12]], '#9ff4ffcc')
+			p.oval(0, y, 12, 12, c); p.oval(2, y, 9, 8.5, '#fff'); p.oval(4, y, 5, 5.5, c)
+			p.oval(5, y, 1.8, 4.5, '#10061c'); p.oval(2.5, y - 2.5, 1.5, 1.5, '#fff')
+		'knight':
+			p.line([[-4, -10], [-5 + k, 0]], c, 4.5); p.line([[4, -10], [5 - k, 0]], c, 4.5)
+			p.tri([[-8, -26], [-18 + sin(T * 5) * 2, -3], [-4, -8]], '#6b1030')
+			p.round_rect(-9, -27, 18, 19, 4, c)
+			p.tri([[-4, -23], [0, -26], [4, -23], [0, -14]], '#7ff5ff')
+			p.oval(-9, -24, 5, 4, c); p.oval(9, -24, 5, 4, c); p.oval(0, -34, 8, 8, c)
+			p.rect(-4, -36, 13, 4.5, '#0b0820'); eyes(p, 0, -34, '#ff3b6b', 1.3, 5)
+			p.tri([[-2, -41], [-7, -51], [5, -42]], '#e0304a')
+			p.line([[10, -15], [24, -32]], '#d9f6ff', 3); p.line([[8, -19], [15, -13]], '#ffd23f', 2)
+			p.oval(-11, -15, 6, 8, '#41507a'); p.oval(-11, -15, 2.5, 3.5, '#ffd23f')
+		'imp':
+			p.glow(0, -16, 22, c, .6)
+			p.line([[-5, -9], [-15, -6], [-18, -15]], c, 2); p.tri([[-21, -14], [-18, -21], [-15, -14]], c)
+			p.line([[-3, -7], [-4 + k, 0]], c, 2.8); p.line([[4, -7], [5 - k, 0]], c, 2.8)
+			p.oval(0, -11, 7, 6.5, c); p.oval(2, -21, 8, 7.5, c)
+			for i in 5:
+				var x = -6 + i * 4
+				p.tri([[x - 2.5, -25], [x + sin(T * 11 + i * 2) * 3, -34 - (i % 2) * 5], [x + 2.5, -25]], '#ffd23f' if i % 2 else c)
+			eyes(p, 2, -21, '#fff6a0', 1.8, 5)
+			p.line([[1, -16], [4, -15], [8, -17]], '#3a0a00', 1.1)
+			p.tri([[-7, -14], [-17, -24], [-8, -19]], '#7a1030')
+
+# ---------- pet ----------
+static func pet(p: Painter, kind: String, face: int, T: float) -> void:
+	var c: String = Data.PETS[kind].c
+	var b = absf(sin(T * 9)) * 2
+	p.save(); p.scale(Data.K, Data.K)
+	p.oval(0, 1, 10, 3.5, '#0005'); p.glow(0, -12, 24, c, .6)
+	p.translate(0, -b); p.scale(face, 1)
+	if kind == 'owl':
+		var f = sin(T * 12) * 7
+		p.tri([[-5, -24], [-18, -26 - f], [-7, -15]], c); p.tri([[5, -24], [18, -26 - f], [7, -15]], c)
+		p.oval(0, -21, 9, 11, '#d9f6ff')
+		p.oval(-3, -25, 3.5, 3.5, '#fff'); p.oval(4, -25, 3.5, 3.5, '#fff')
+		p.oval(-3, -25, 1.6, 1.6, '#123'); p.oval(4, -25, 1.6, 1.6, '#123')
+		p.tri([[-1, -21], [3, -21], [1, -17]], '#ffa526')
+	else:
+		p.line([[-7, -9], [-14, -18 + sin(T * 8) * 3]], c, 3.5)
+		for x in [-5, -1, 3, 6]:
+			p.line([[x, -6], [x, 0]], c, 3)
+		p.oval(0, -9, 10, 6.5, c); p.oval(7, -18, 8.5, 8, c)
+		if kind == 'dog':
+			p.oval(1, -20, 3, 5.5, '#d99a43'); p.oval(12, -16, 5, 3.5, '#fff1cc'); p.oval(16, -17, 1.8, 1.8, '#222')
+		else:
+			p.tri([[0, -22], [1, -31], [7, -25]], c); p.tri([[9, -25], [15, -31], [15, -21]], c)
+		p.oval(7, -20, 1.5, 2, '#134e8a'); p.oval(12, -20, 1.5, 2, '#134e8a')
+	p.restore()

@@ -1,0 +1,990 @@
+extends Control
+## HUD, joystick, bottom sheets and dialogs. Replaces index.html + style.css + the HTML parts of the menus.
+
+const BLUE := Color('#1766c4')
+const INK := Color('#17335c')
+const SUB := Color('#556677')
+
+var th: Theme
+var lbl_lv: Label; var lbl_gold: Label; var lbl_stone: Label; var lbl_tk: Label
+var hp_bar: ProgressBar; var hp_txt: Label; var xp_bar: ProgressBar; var xp_txt: Label
+var quest_lbl: Label; var toast_box: PanelContainer; var toast_lbl: Label; var toast_tw: Tween
+var pad: HBoxContainer; var auto_btn: Button; var pot_btn: Button; var skill_box: HBoxContainer; var skill_btns: Array = []
+var foot: Dictionary = {}
+var snd_btn: Button
+var sheet: PanelContainer; var sheet_scroll: ScrollContainer; var sheet_body: VBoxContainer
+var sheet_tab = ''
+var sel_item = -1
+var picked = {}
+var armed = false
+var modal: Control; var card: VBoxContainer
+var stage: Control # touch area for the joystick
+var joy_origin = null
+var joy_vec = Vector2.ZERO
+var death: Label
+var hud_t = 0.0
+var sure = 0.0
+var forge_view = null
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	mouse_filter = MOUSE_FILTER_IGNORE
+	_build_theme()
+	theme = th
+	_build_stage()
+	_build_header()
+	_build_footer()
+	_build_pad()
+	_build_sheet()
+	_build_modal()
+	W.toasted.connect(show_toast)
+	G.changed.connect(_refresh_sheet)
+
+# ---------- theme ----------
+func sb(bg: Color, r := 12, pad := 9, border := Color.TRANSPARENT, bw := 0) -> StyleBoxFlat:
+	var s = StyleBoxFlat.new()
+	s.bg_color = bg
+	s.set_corner_radius_all(r)
+	s.content_margin_left = pad + 3; s.content_margin_right = pad + 3
+	s.content_margin_top = pad; s.content_margin_bottom = pad
+	if bw:
+		s.set_border_width_all(bw)
+		s.border_color = border
+	s.anti_aliasing = true
+	return s
+
+func _build_theme() -> void:
+	th = Theme.new()
+	th.default_font = G.font
+	th.default_font_size = 15
+	var n = sb(BLUE)
+	n.shadow_color = Color(0, 0, 0, .2); n.shadow_offset = Vector2(0, 3); n.shadow_size = 1
+	th.set_stylebox('normal', 'Button', n)
+	th.set_stylebox('hover', 'Button', sb(BLUE.lightened(.12)))
+	th.set_stylebox('pressed', 'Button', sb(BLUE.darkened(.2)))
+	th.set_stylebox('disabled', 'Button', sb(Color(BLUE, .4)))
+	th.set_stylebox('focus', 'Button', StyleBoxEmpty.new())
+	th.set_color('font_color', 'Button', Color.WHITE)
+	th.set_color('font_hover_color', 'Button', Color.WHITE)
+	th.set_color('font_pressed_color', 'Button', Color.WHITE)
+	th.set_color('font_disabled_color', 'Button', Color(1, 1, 1, .6))
+	th.set_color('font_color', 'Label', INK)
+
+func style_btn(b: Button, bg: Color, r := 12, border := Color.TRANSPARENT, bw := 0) -> void:
+	b.add_theme_stylebox_override('normal', sb(bg, r, 9, border, bw))
+	b.add_theme_stylebox_override('hover', sb(bg.lightened(.1), r, 9, border, bw))
+	b.add_theme_stylebox_override('pressed', sb(bg.darkened(.2), r, 9, border, bw))
+	b.add_theme_stylebox_override('disabled', sb(Color(bg, .45), r, 9, border, bw))
+
+func label(t: String, size := 15, color := INK) -> Label:
+	var l = Label.new()
+	l.text = t
+	l.add_theme_font_size_override('font_size', size)
+	l.add_theme_color_override('font_color', color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+func btn(t: String, cb: Callable, disabled := false, bg = null) -> Button:
+	var b = Button.new()
+	b.text = t
+	b.disabled = disabled
+	b.focus_mode = FOCUS_NONE
+	if bg != null:
+		style_btn(b, Color(bg))
+	b.pressed.connect(func():
+		Sfx.play(700, .04, 'sine', 900, .02)
+		cb.call())
+	return b
+
+func bar(color: Color) -> ProgressBar:
+	var b = ProgressBar.new()
+	b.show_percentage = false
+	b.custom_minimum_size = Vector2(0, 14)
+	b.add_theme_stylebox_override('background', sb(Color(0, 0, 0, .4), 9, 0))
+	var f = sb(color, 9, 0)
+	b.add_theme_stylebox_override('fill', f)
+	return b
+
+# ---------- layout ----------
+func _build_stage() -> void:
+	stage = Control.new()
+	stage.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	stage.mouse_filter = MOUSE_FILTER_STOP
+	stage.gui_input.connect(_stage_input)
+	stage.draw.connect(_draw_stage)
+	add_child(stage)
+	# vignette: darker screen edges make the scene feel deeper
+	var g = Gradient.new()
+	g.set_color(0, Color(0, 0, 0, 0)); g.set_color(1, Color(0.02, 0.03, 0.12, .55))
+	g.add_point(.6, Color(0, 0, 0, 0))
+	var t = GradientTexture2D.new()
+	t.gradient = g; t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(.5, .5); t.fill_to = Vector2(1.05, 1.05)
+	var v = TextureRect.new()
+	v.texture = t
+	v.stretch_mode = TextureRect.STRETCH_SCALE
+	v.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	v.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(v)
+	death = label('', 28, Color.WHITE)
+	death.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	death.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	death.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	death.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(death)
+
+func _build_header() -> void:
+	var head = PanelContainer.new()
+	var s = StyleBoxFlat.new()
+	s.bg_color = Color('#1b1450e6')
+	s.content_margin_left = 10; s.content_margin_right = 10; s.content_margin_top = 7; s.content_margin_bottom = 7
+	s.border_width_bottom = 2; s.border_color = Color('#8fe8ff55')
+	head.add_theme_stylebox_override('panel', s)
+	head.set_anchors_and_offsets_preset(PRESET_TOP_WIDE)
+	add_child(head)
+	var v = VBoxContainer.new()
+	v.add_theme_constant_override('separation', 4)
+	head.add_child(v)
+	var row = HBoxContainer.new()
+	v.add_child(row)
+	var mk = func(prefix: String) -> Label:
+		var l = label(prefix, 14, Color('#ffd866'))
+		l.autowrap_mode = TextServer.AUTOWRAP_OFF
+		l.size_flags_horizontal = SIZE_EXPAND_FILL
+		row.add_child(l)
+		return l
+	lbl_lv = mk.call(''); lbl_gold = mk.call(''); lbl_stone = mk.call(''); lbl_tk = mk.call('')
+	snd_btn = btn('🔊', func():
+		Sfx.mute = not Sfx.mute
+		snd_btn.text = '🔇' if Sfx.mute else '🔊')
+	style_btn(snd_btn, Color(1, 1, 1, .15), 10)
+	snd_btn.add_theme_font_size_override('font_size', 13)
+	row.add_child(snd_btn)
+	for pair in [['#e8375f', 'hp'], ['#9a5cf0', 'xp']]:
+		var holder = Control.new()
+		holder.custom_minimum_size = Vector2(0, 15)
+		var b = bar(Color(pair[0]))
+		b.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		holder.add_child(b)
+		var t = label('', 11, Color.WHITE)
+		t.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		t.add_theme_constant_override('outline_size', 4)
+		t.add_theme_color_override('font_outline_color', Color('#10173a'))
+		holder.add_child(t)
+		v.add_child(holder)
+		if pair[1] == 'hp':
+			hp_bar = b; hp_txt = t
+		else:
+			xp_bar = b; xp_txt = t
+	quest_lbl = label('', 13, Color('#ffe9a3'))
+	quest_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var qp = PanelContainer.new()
+	qp.add_theme_stylebox_override('panel', sb(Color('#10173acc'), 10, 4))
+	qp.add_child(quest_lbl)
+	qp.position = Vector2(8, 88)
+	qp.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(qp)
+	toast_box = PanelContainer.new()
+	toast_box.add_theme_stylebox_override('panel', sb(Color('#102a52e8'), 20, 6))
+	toast_lbl = label('', 14, Color.WHITE)
+	toast_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_box.add_child(toast_lbl)
+	toast_box.modulate.a = 0
+	toast_box.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(toast_box)
+
+func _build_footer() -> void:
+	var foot_panel = PanelContainer.new()
+	var s = StyleBoxFlat.new()
+	s.bg_color = Color.WHITE
+	s.content_margin_left = 5; s.content_margin_right = 5; s.content_margin_top = 8; s.content_margin_bottom = 8
+	foot_panel.add_theme_stylebox_override('panel', s)
+	foot_panel.set_anchors_and_offsets_preset(PRESET_BOTTOM_WIDE)
+	foot_panel.grow_vertical = GROW_DIRECTION_BEGIN
+	add_child(foot_panel)
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override('separation', 5)
+	foot_panel.add_child(row)
+	for k in [['bag', 'กระเป๋า', open_bag], ['stat', 'ค่าพลัง', open_stat], ['skill', 'สกิล', open_skills], ['map', 'แผนที่', open_map], ['gacha', '🎰 กาชา', open_gacha]]:
+		var b = btn(k[1], k[2])
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.add_theme_font_size_override('font_size', 13)
+		b.clip_text = true
+		row.add_child(b)
+		foot[k[0]] = b
+
+func _build_pad() -> void:
+	pad = HBoxContainer.new()
+	pad.add_theme_constant_override('separation', 7)
+	pad.alignment = BoxContainer.ALIGNMENT_END
+	add_child(pad)
+	skill_box = HBoxContainer.new()
+	skill_box.add_theme_constant_override('separation', 7)
+	pad.add_child(skill_box)
+	pot_btn = _round_btn('🧪', W.drink)
+	pad.add_child(pot_btn)
+	auto_btn = btn('ออโต้', func():
+		G.S.auto = not G.S.auto
+		G.save()
+		hud())
+	add_child(auto_btn)
+	skill_bar()
+
+func _round_btn(t: String, cb: Callable) -> Button:
+	var b = btn(t, cb)
+	b.custom_minimum_size = Vector2(56, 56)
+	b.add_theme_font_size_override('font_size', 22)
+	style_btn(b, Color('#2a1f66'), 28, Color('#8fe8ff'), 3)
+	var cd = label('', 15, Color.WHITE)
+	cd.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	cd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cd.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var cs = sb(Color(0, 0, 0, .7), 28, 0)
+	cd.add_theme_stylebox_override('normal', cs)
+	cd.visible = false
+	cd.name = 'cd'
+	b.add_child(cd)
+	return b
+
+func skill_bar() -> void:
+	for c in skill_box.get_children():
+		c.queue_free()
+	skill_btns.clear()
+	for i in G.S.slots:
+		var b: Button
+		if i == null:
+			b = _round_btn('＋', open_skills)
+		else:
+			var idx: int = i
+			b = _round_btn(Data.SKILLS[idx].ic, func(): W.skill(idx))
+		skill_box.add_child(b)
+		skill_btns.append([i, b])
+
+func _build_sheet() -> void:
+	sheet = PanelContainer.new()
+	var s = StyleBoxFlat.new()
+	s.bg_color = Color.WHITE
+	s.corner_radius_top_left = 20; s.corner_radius_top_right = 20
+	s.content_margin_left = 14; s.content_margin_right = 14; s.content_margin_top = 14; s.content_margin_bottom = 10
+	s.shadow_color = Color(0, 0, 0, .4); s.shadow_size = 18
+	sheet.add_theme_stylebox_override('panel', s)
+	sheet.set_anchors_and_offsets_preset(PRESET_BOTTOM_WIDE)
+	sheet.anchor_top = .2
+	sheet.offset_top = 0
+	sheet.visible = false
+	add_child(sheet)
+	sheet_scroll = ScrollContainer.new()
+	sheet_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sheet.add_child(sheet_scroll)
+	sheet_body = VBoxContainer.new()
+	sheet_body.size_flags_horizontal = SIZE_EXPAND_FILL
+	sheet_body.add_theme_constant_override('separation', 6)
+	sheet_scroll.add_child(sheet_body)
+
+func _build_modal() -> void:
+	modal = ColorRect.new()
+	modal.color = Color('#061a38b8')
+	modal.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	modal.visible = false
+	add_child(modal)
+	var center = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	modal.add_child(center)
+	var pc = PanelContainer.new()
+	var s = sb(Color.WHITE, 22, 20)
+	pc.add_theme_stylebox_override('panel', s)
+	pc.custom_minimum_size = Vector2(340, 0)
+	center.add_child(pc)
+	card = VBoxContainer.new()
+	card.add_theme_constant_override('separation', 8)
+	pc.add_child(card)
+
+func modal_open() -> bool:
+	return modal.visible
+
+# ---------- joystick ----------
+func _stage_input(e: InputEvent) -> void:
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if e.pressed:
+			close_sheet()
+			joy_origin = e.position
+			joy_vec = Vector2.ZERO
+			W.joy = {x = 0.0, y = 0.0, mag = 0.0}
+		else:
+			joy_origin = null
+			W.joy = null
+		stage.queue_redraw()
+	elif e is InputEventMouseMotion and joy_origin != null:
+		var d: Vector2 = e.position - joy_origin
+		var n: float = max(d.length(), 1)
+		joy_vec = d / n * min(1, n / 45)
+		W.joy = {x = d.x / n, y = d.y / n, mag = min(1, n / 45)}
+		stage.queue_redraw()
+
+func _draw_stage() -> void:
+	if joy_origin == null:
+		return
+	stage.draw_arc(joy_origin, 45, 0, TAU, 40, Color(1, 1, 1, .55), 3, true)
+	stage.draw_circle(joy_origin + joy_vec * 45, 18, Color(1, 1, 1, .65))
+
+# ---------- HUD ----------
+func _process(dt: float) -> void:
+	hud_t += dt
+	if hud_t > .1 and W.running:
+		hud_t = 0
+		hud()
+	death.visible = W.dead_t > 0
+	if death.visible:
+		death.text = 'ฟื้นใน %d' % ceili(W.dead_t)
+	toast_box.position = Vector2((size.x - toast_box.size.x) / 2, 120)
+	# keep the action buttons in the bottom-right corner whatever the screen shape
+	pad.position = Vector2(size.x - pad.size.x - 8, size.y - pad.size.y - 66)
+	auto_btn.position = Vector2(size.x - auto_btn.size.x - 8, pad.position.y - auto_btn.size.y - 8)
+
+func hud() -> void:
+	var S: Dictionary = G.S
+	var s = G.stats()
+	lbl_lv.text = 'Lv %d' % S.lv
+	lbl_gold.text = '🪙 %d' % S.gold
+	lbl_stone.text = '💠 %d' % S.stone
+	lbl_tk.text = '🎟️ %d' % S.tk
+	hp_bar.max_value = s.hp; hp_bar.value = max(0, W.H.hp)
+	hp_txt.text = '%d/%d' % [ceili(W.H.hp), s.hp]
+	var need = G.need(S.lv)
+	xp_bar.max_value = need; xp_bar.value = S.xp
+	xp_txt.text = 'EXP %d%%' % floori(S.xp * 100.0 / need)
+	if W.dun != null:
+		var d: Dictionary = Data.DUN[W.dun.i]
+		quest_lbl.text = '🏫 %s ชั้น %d%s · %s' % [d.n, W.dun.f, ('/%d' % d.floors) if d.floors < 999 else '', 'ขึ้นบันได' if W.dun.clear else 'เหลือ %d ตัว' % W.M.size()]
+	elif S.q < Data.QUEST.size():
+		var q = Data.QUEST[S.q]
+		quest_lbl.text = '📜 ' + q[2] + (' (%d/%d)' % [S.kills, q[1]] if q[0] == 'kill' else '')
+	else:
+		quest_lbl.text = '📜 ภารกิจครบแล้ว'
+	for pair in skill_btns:
+		if pair[0] == null:
+			continue
+		var i: int = pair[0]
+		var b: Button = pair[1]
+		var cd: Label = b.get_node('cd')
+		var lock: bool = S.lv < Data.SKILLS[i].lv
+		b.modulate.a = .45 if lock else 1.0
+		cd.visible = lock or W.H.cd[i] > 0
+		cd.text = 'Lv%d' % Data.SKILLS[i].lv if lock else str(ceili(W.H.cd[i]))
+	pot_btn.text = '🧪%d' % S.pot
+	pot_btn.add_theme_font_size_override('font_size', 16)
+	auto_btn.text = 'ออโต้ ✓' if S.auto else 'ออโต้'
+	style_btn(auto_btn, Color('#12a150') if S.auto else Color('#5b6b8c'), 22)
+	var p = G.sk_pts()
+	foot.skill.text = 'สกิล (%d)' % p if p > 0 else 'สกิล'
+	foot.stat.text = 'ค่าพลัง (%d)' % S.pts if S.pts else 'ค่าพลัง'
+	foot.bag.text = 'กระเป๋า ▲' if S.bag.any(func(it): return G.is_better(it)) else 'กระเป๋า'
+
+func show_toast(t: String, c: Color) -> void:
+	toast_lbl.text = t
+	toast_lbl.add_theme_color_override('font_color', c)
+	toast_box.reset_size()
+	if toast_tw:
+		toast_tw.kill()
+	toast_box.modulate.a = 1
+	toast_box.scale = Vector2(1.08, 1.08)
+	toast_box.pivot_offset = toast_box.size / 2
+	toast_tw = create_tween()
+	toast_tw.tween_property(toast_box, 'scale', Vector2.ONE, .15)
+	toast_tw.tween_interval(2.2)
+	toast_tw.tween_property(toast_box, 'modulate:a', 0.0, .3)
+
+# ---------- sheet helpers ----------
+func sheet_open(tab: String) -> void:
+	var keep_scroll = sheet.visible and sheet_tab == tab
+	var y = sheet_scroll.scroll_vertical
+	sheet_tab = tab
+	for c in sheet_body.get_children():
+		sheet_body.remove_child(c)
+		c.queue_free()
+	var top = HBoxContainer.new()
+	sheet_body.add_child(top)
+	sheet.visible = true
+	if keep_scroll:
+		await get_tree().process_frame
+		sheet_scroll.scroll_vertical = y
+	else:
+		sheet_scroll.scroll_vertical = 0
+
+func h3(t: String, color := INK) -> void:
+	var row = HBoxContainer.new()
+	var l = label(t, 18, color)
+	l.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(l)
+	var x = btn('✕', close_sheet, false, '#e8eef7')
+	x.add_theme_color_override('font_color', INK)
+	x.add_theme_color_override('font_hover_color', INK)
+	row.add_child(x)
+	sheet_body.add_child(row)
+
+func para(t: String, size := 13, color := SUB) -> Label:
+	var l = label(t, size, color)
+	sheet_body.add_child(l)
+	return l
+
+func stat_box(t: String) -> void:
+	var pc = PanelContainer.new()
+	pc.add_theme_stylebox_override('panel', sb(Color('#eef3fb'), 10, 10))
+	var r = RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.fit_content = true
+	r.text = t
+	r.add_theme_color_override('default_color', INK)
+	r.add_theme_font_size_override('normal_font_size', 14)
+	r.add_theme_font_size_override('bold_font_size', 14)
+	r.add_theme_font_override('bold_font', G.font)
+	pc.add_child(r)
+	sheet_body.add_child(pc)
+
+func item_row(title: String, small: String, right: Array, dim := false) -> void:
+	sheet_body.add_child(HSeparator.new())
+	var row = HBoxContainer.new()
+	row.modulate.a = .5 if dim else 1.0
+	var v = VBoxContainer.new()
+	v.size_flags_horizontal = SIZE_EXPAND_FILL
+	v.add_theme_constant_override('separation', 0)
+	v.add_child(label(title, 15))
+	if small != '':
+		v.add_child(label(small, 12, Color('#667788')))
+	row.add_child(v)
+	for n in right:
+		if n is Button:
+			n.add_theme_font_size_override('font_size', 13)
+		row.add_child(n)
+	sheet_body.add_child(row)
+
+func btns(list: Array) -> void:
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override('separation', 6)
+	for b in list:
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.add_theme_font_size_override('font_size', 13)
+		row.add_child(b)
+	sheet_body.add_child(row)
+
+func close_sheet() -> void:
+	sheet.visible = false
+	sheet_tab = ''
+	forge_view = null
+
+func _refresh_sheet() -> void:
+	skill_bar_if_changed()
+	if not sheet.visible:
+		return
+	match sheet_tab:
+		'bag': open_bag()
+		'stat': open_stat()
+		'skill': open_skills()
+		'map': open_map()
+		'gacha': open_gacha()
+		'pick': draw_pick()
+
+var _last_slots = []
+func skill_bar_if_changed() -> void:
+	if _last_slots != G.S.slots:
+		_last_slots = G.S.slots.duplicate()
+		skill_bar()
+
+# ---------- bag ----------
+class GearIcon extends Control:
+	var it: Dictionary
+	var animate = false
+	var p = Painter.new()
+	var zoom = 1.0
+	func _process(_dt: float) -> void:
+		if animate:
+			queue_redraw()
+	func _draw() -> void:
+		p.begin(self)
+		p.translate(size.x / 2, size.y / 2 + (4 if it.s == 'a' else 0))
+		var z = zoom * (0.95 if it.s == 'a' else 1.25)
+		p.scale(z, z)
+		Art.gear(p, it, W.T if animate else .35)
+
+func gear_icon(it: Dictionary, sz := 40.0, animate := false) -> GearIcon:
+	var g = GearIcon.new()
+	g.it = it
+	g.zoom = sz / 40.0
+	g.custom_minimum_size = Vector2(sz, sz)
+	g.animate = animate
+	g.mouse_filter = MOUSE_FILTER_IGNORE
+	return g
+
+func cell(it: Dictionary, cb: Callable, selected := false) -> Button:
+	var b = Button.new()
+	b.custom_minimum_size = Vector2(60, 64)
+	b.focus_mode = FOCUS_NONE
+	style_btn(b, Color('#7a1f45') if selected else Color('#1b2552'), 10, Color(Data.RAR[it.r].c), 3)
+	b.pressed.connect(cb)
+	var g = gear_icon(it, 40)
+	g.position = Vector2(10, 2)
+	b.add_child(g)
+	var l = label('Lv%d%s' % [it.lv, (' +%d' % it.plus) if it.plus else ''], 10, Color.WHITE)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.set_anchors_and_offsets_preset(PRESET_BOTTOM_WIDE)
+	l.offset_top = -18
+	l.mouse_filter = MOUSE_FILTER_IGNORE
+	b.add_child(l)
+	var mark = '✓' if selected else ('▲' if G.is_better(it) else '')
+	if mark != '':
+		var u = label(mark, 13, Color('#4dff8a') if mark == '▲' else Color.WHITE)
+		u.position = Vector2(44, 0)
+		u.mouse_filter = MOUSE_FILTER_IGNORE
+		b.add_child(u)
+	return b
+
+func grid(list: Array) -> GridContainer:
+	var g = GridContainer.new()
+	g.columns = 5
+	g.add_theme_constant_override('h_separation', 6)
+	g.add_theme_constant_override('v_separation', 6)
+	for b in list:
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		g.add_child(b)
+	sheet_body.add_child(g)
+	return g
+
+func open_bag() -> void:
+	var S: Dictionary = G.S
+	sheet_open('bag')
+	h3('กระเป๋า %d/%d' % [S.bag.size(), Data.BAG])
+	btns([btn('☑️ เลือกย่อยหลายชิ้น', open_pick, false, '#d6204a')])
+	para('สวมอยู่')
+	var eq = []
+	for k in ['w', 'a', 'r']:
+		var it = S.eq[k]
+		if it != null:
+			var id: int = it.id
+			eq.append(cell(it, func(): show_item(id)))
+		else:
+			var b = btn('%s\nว่าง' % Data.SLOT[k].ic, func(): pass, false, '#1b2552')
+			b.custom_minimum_size = Vector2(60, 64)
+			b.add_theme_font_size_override('font_size', 12)
+			eq.append(b)
+	grid(eq)
+	para('ในกระเป๋า (▲ = ดีกว่าที่ใส่)')
+	var list: Array = S.bag.duplicate()
+	list.sort_custom(func(a, b): return G.power(a) > G.power(b))
+	var cells = []
+	for it in list:
+		var id: int = it.id
+		cells.append(cell(it, func(): show_item(id)))
+	if cells.is_empty():
+		para('ยังไม่มีของ')
+	else:
+		grid(cells)
+	btns([btn('ย่อยของขาวและฟ้า', G.salv_all),
+		btn('ย่อยอัตโนมัติ: ' + ['ปิด', 'ของขาว', 'ขาว+ฟ้า'][S.salv], func():
+			G.S.salv = (G.S.salv + 1) % 3
+			G.save(); open_bag())])
+
+func show_item(id: int, msg := '') -> void:
+	var it = G.find_item(id)
+	if it == null:
+		open_bag()
+		return
+	sel_item = id
+	sheet_open('item')
+	var cur = G.S.eq[it.s]
+	h3(Data.SLOT[it.s].ic + ' ' + G.iname(it), INK if it.r == 0 else Color(Data.RAR[it.r].c).darkened(.3))
+	para('%s · เลเวลของ %d' % [Data.RAR[it.r].n, it.lv])
+	var t = '[b]%s[/b]' % G.stat1(it)
+	for a in it.af:
+		t += '\n◆ %s +%d' % [Data.AFF[a[0]], a[1]]
+	if not G.is_eq(it) and cur != null:
+		t += '\n[color=#667788][font_size=12]ที่ใส่อยู่: %s · %s[/font_size][/color]' % [G.iname(cur), G.stat1(cur)]
+	stat_box(t)
+	forge_view = ForgeView.new()
+	forge_view.it = it
+	forge_view.custom_minimum_size = Vector2(320, 150)
+	forge_view.clip_contents = true
+	forge_view.size_flags_horizontal = SIZE_SHRINK_CENTER
+	sheet_body.add_child(forge_view)
+	var p = Data.tier(it.plus)
+	var names = ['ไม่มีออร่า', 'ประกายแสง', 'ออร่าคราม', 'ออร่าม่วงเพลิง', 'ออร่าทองอสนี']
+	var nx = [1, 4, 7, 9]
+	var at = '✦ ' + names[p] + (' · ถึง +%d ได้ “%s”' % [nx[p], names[p + 1]] if p < 4 else ' · ระดับสูงสุด')
+	var al = para(at, 13, INK)
+	al.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var res = para(msg, 18, INK)
+	res.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var c = G.up_cost(it)
+	var maxed: bool = it.plus >= 10
+	var ft = 'ตีบวกสูงสุดแล้ว' if maxed else '⚒️ ตีบวก +%d · สำเร็จ %d%%\n🪙%d 💠%d%s' % [it.plus + 1, Data.RATE[it.plus], c.gold, c.stone, ' · พลาดแล้วลด 1' if it.plus >= 6 else '']
+	var fb = btn(ft, func(): _forge(id), maxed or G.S.gold < c.gold or G.S.stone < c.stone, '#f08a00')
+	sheet_body.add_child(fb)
+	var row = []
+	if not G.is_eq(it):
+		row.append(btn('สวมใส่', func(): G.equip(id); open_bag()))
+		row.append(btn('ย่อย 💠%d' % G.salv_val(it), func(): G.salv_one(id); open_bag(), false, '#d6204a'))
+	row.append(btn('กลับ', open_bag))
+	btns(row)
+
+func _forge(id: int) -> void:
+	var r = G.forge(id)
+	if r == null or forge_view == null:
+		return
+	var view = forge_view
+	view.start(r.from, r.ok)
+	for ms in [.3, .65, 1.0]:
+		get_tree().create_timer(ms).timeout.connect(func(): if view == forge_view: Sfx.play(1400, .09, 'square', 500, .08))
+	await get_tree().create_timer(1.2).timeout
+	if view != forge_view or sheet_tab != 'item' or sel_item != id:
+		return
+	var it = G.find_item(id)
+	if r.ok:
+		Sfx.play(500, .6, 'triangle', 1600, .14)
+		W.burst(W.H.x, W.H.y - 20 * Data.K, Data.AURA[Data.tier(it.plus)] if Data.tier(it.plus) else '#ffffff', 40, 150)
+		if Data.tier(it.plus) > Data.tier(r.from):
+			W.toast('✦ ออร่าระดับใหม่! ' + G.iname(it), Data.AURA[Data.tier(it.plus)])
+	else:
+		Sfx.play(180, .6, 'sawtooth', 50, .14)
+	await get_tree().create_timer(1.4).timeout
+	if view == forge_view and sheet_tab == 'item' and sel_item == id:
+		show_item(id, ('✨ สำเร็จ! +%d' % it.plus) if r.ok else '💥 พลาด!')
+
+class ForgeView extends Control:
+	var it: Dictionary
+	var p = Painter.new()
+	var t0 = -99.0
+	var from = 0
+	var ok = true
+	func start(f: int, o: bool) -> void:
+		from = f; ok = o
+		t0 = Time.get_ticks_msec() / 1000.0
+	func _process(_dt: float) -> void:
+		queue_redraw()
+	func _draw() -> void:
+		var t = Time.get_ticks_msec() / 1000.0
+		var f = t - t0
+		var w = size.x; var h = size.y
+		var cx = w / 2; var cy = h / 2
+		p.begin(self)
+		# background: radial blue
+		p.round_rect(0, 0, w, h, 14, '#0e1433')
+		p.glow(cx, cy, w * .6, '#33468f', .9)
+		var shown = it.duplicate()
+		if f < 1.2:
+			shown.plus = from
+		var pt = Data.tier(shown.plus)
+		if pt:
+			p.save(); p.translate(cx, cy); p.rotate(t * .35)
+			var n = pt * 3 + 3
+			for i in n:
+				p.rotate(TAU / n)
+				p.tri([[0, 0], [170, -9], [170, 9]], Data.AURA[pt] + '22')
+			p.restore()
+		var shk = 0.0
+		if f < 1.2 and [.3, .65, 1.0].any(func(k): return f > k and f < k + .12):
+			shk = randf_range(-3.5, 3.5)
+		elif f >= 1.2 and f < 1.7 and not ok:
+			shk = randf_range(-6, 6) * (1.7 - f)
+		p.save()
+		p.translate(cx + shk, cy + (6 if it.s == 'a' else 0))
+		var z = 2.8 if it.s == 'w' else 2.0 if it.s == 'a' else 2.7
+		p.scale(z, z)
+		Art.gear(p, shown, t)
+		p.restore()
+		if f < 1.2:
+			for k in [.3, .65, 1.0]:
+				var d: float = f - k
+				if d > -.22 and d < 0:
+					p.save(); p.translate(cx + 45, cy - 30)
+					p.rotate(-.2 + (max(0, (d + .08) / .08) * -.9) + ((-.08 - d) * 3 if d < -.08 else 0.0))
+					p.line([[0, 0], [34, -14]], '#8a5a2b', 6)
+					p.rect(-9, -12, 16, 26, '#cbd5e1')
+					p.restore()
+				if d >= 0 and d < .28:
+					p.alpha = 1 - d / .28
+					for i in 22:
+						var an = Data.hsh(i + k * 50) * TAU
+						var R = d * (120 + Data.hsh(i) * 260)
+						p.line([[cx + 20 + cos(an) * R, cy - 7 + sin(an) * R * .7 + d * d * 200], [cx + 20 + cos(an) * (R + 9), cy - 7 + sin(an) * (R + 9) * .7 + d * d * 200]], '#ffd23f' if i % 2 else '#fff', 2)
+					p.alpha = 1
+		elif f < 2.8:
+			var d = f - 1.2
+			var al: float = max(0, 1 - d / 1.6)
+			if ok:
+				var c: String = Data.AURA[Data.tier(it.plus)] if Data.tier(it.plus) else '#ffe45c'
+				p.glow(cx, cy, 40 + d * 190, c, al * .9)
+				p.alpha = al
+				for i in 3:
+					var R = (d - i * .14) * 220
+					if R > 0:
+						p.arc(cx, cy, R, 0, TAU, '#fff' if i == 0 else c, 4 - i)
+				for i in 34:
+					var an = Data.hsh(i) * TAU
+					var R = d * (60 + Data.hsh(i + 4) * 170)
+					p.star(cx + cos(an) * R, cy + sin(an) * R * .65, 2 + Data.hsh(i + 8) * 5, c if i % 3 else '#fff')
+				p.alpha = 1
+				if d < .18:
+					p.rect(0, 0, w, h, Color(1, 1, 1, 1 - d / .18))
+			else:
+				p.rect(0, 0, w, h, Color(.75, .04, .16, al * .45))
+				p.alpha = al
+				p.line([[cx - 40, 20], [cx - 12, 55], [cx - 24, 70], [cx + 10, 96], [cx - 2, 132]], '#fff', 2)
+				p.line([[cx - 12, 55], [cx + 30, 48], [cx + 52, 66]], '#fff', 1.5)
+				for i in 16:
+					var x = cx - 50 + Data.hsh(i) * 100
+					var y = 60 + d * d * (70 + Data.hsh(i + 2) * 80) + Data.hsh(i + 6) * 30
+					p.tri([[x, y], [x + 7, y + 3], [x + 2, y + 9]], '#94a3b8')
+				p.alpha = 1
+			p.alpha = min(1, (2.8 - f) * 2)
+			p.text('สำเร็จ! +%d' % it.plus if ok else 'พลาด!', cx, h - 14, 24, '#ffe45c' if ok else '#ff6a88', '#10173a', 5)
+			p.alpha = 1
+
+# ---------- salvage many at once ----------
+func open_pick() -> void:
+	picked.clear()
+	armed = false
+	draw_pick()
+
+func draw_pick() -> void:
+	var S: Dictionary = G.S
+	sheet_open('pick')
+	var list: Array = S.bag.duplicate()
+	list.sort_custom(func(a, b): return a.r > b.r if a.r != b.r else G.power(a) > G.power(b))
+	for id in picked.keys():
+		if not list.any(func(i): return i.id == id):
+			picked.erase(id)
+	var chosen = list.filter(func(i): return picked.has(i.id))
+	var gain = 0
+	var risk = 0
+	for i in chosen:
+		gain += G.salv_val(i)
+		if i.r >= 2 or G.keep(i):
+			risk += 1
+	h3('เลือกย่อย %d/%d' % [list.size(), Data.BAG])
+	para('แตะของเพื่อเลือก หรือเลือกยกกลุ่ม (ข้ามของตีบวกและของที่ดีกว่าที่ใส่)')
+	var chips = HFlowContainer.new()
+	for r in 4:
+		var n = list.filter(func(x): return x.r == r and not G.keep(x)).size()
+		var b = btn('%s (%d)' % [Data.RAR[r].n, n], func(): _pick_group(r))
+		style_btn(b, Color('#1b2552'), 12, Color(Data.RAR[r].c), 3)
+		b.add_theme_font_size_override('font_size', 12)
+		chips.add_child(b)
+	var all_b = btn('ทั้งหมด', func(): _pick_group(-1), false, '#1b2552')
+	all_b.add_theme_font_size_override('font_size', 12)
+	chips.add_child(all_b)
+	var clr = btn('ล้าง', func(): picked.clear(); armed = false; draw_pick(), false, '#1b2552')
+	clr.add_theme_font_size_override('font_size', 12)
+	chips.add_child(clr)
+	sheet_body.add_child(chips)
+	var cells = []
+	for it in list:
+		var id: int = it.id
+		var toggle = func():
+			if picked.has(id):
+				picked.erase(id)
+			else:
+				picked[id] = true
+			armed = false
+			draw_pick()
+		cells.append(cell(it, toggle, picked.has(id)))
+	if cells.is_empty():
+		para('ยังไม่มีของ')
+	else:
+		grid(cells)
+	if armed:
+		para('มีของล้ำค่า ตำนาน ตีบวก หรือดีกว่าที่ใส่ %d ชิ้น กดอีกครั้งเพื่อยืนยัน' % risk, 13, Color('#d6204a'))
+	btns([btn('%s %d ชิ้น · 💠%d' % ['ยืนยันย่อย' if armed else 'ย่อย', chosen.size(), gain], func(): _salv_picked(risk), chosen.is_empty(), '#d6204a'), btn('กลับ', open_bag)])
+
+func _pick_group(r: int) -> void:
+	var g: Array = G.S.bag.filter(func(i): return (r < 0 or i.r == r) and not G.keep(i))
+	var all = g.all(func(i): return picked.has(i.id))
+	for i in g:
+		if all: picked.erase(i.id)
+		else: picked[i.id] = true
+	armed = false
+	draw_pick()
+
+func _salv_picked(risk: int) -> void:
+	if picked.is_empty():
+		return
+	if not armed and risk > 0:
+		armed = true
+		draw_pick()
+		return
+	var ids = picked.keys()
+	picked.clear()
+	armed = false
+	G.salv_ids(ids)
+
+# ---------- stats ----------
+func open_stat() -> void:
+	var S: Dictionary = G.S
+	var s = G.stats()
+	sheet_open('stat')
+	h3('นักดาบ Lv %d' % S.lv)
+	stat_box('พลังโจมตี [b]%d[/b] · พลังชีวิต [b]%d[/b]\nคริติคอล [b]%d%%[/b] · ความเร็วตี [b]+%d%%[/b]\nป้องกัน [b]%d[/b] (ลดดาเมจ %d%%) · ดูดเลือด [b]%s%%[/b]' % [s.atk, s.hp, s.crit, s.spd, s.def, round(G.reduction(s.def) * 100), str(snappedf(s.leech, .1))])
+	para('แต้มคงเหลือ %d' % S.pts, 14, INK)
+	for k in [['str', '💪 พลัง', 'โจมตี +3'], ['vit', '❤️ กายา', 'ชีวิต +24 ป้องกัน +0.6'], ['agi', '🌪️ ว่องไว', 'คริ +0.8% ความเร็ว +2%']]:
+		var key: String = k[0]
+		item_row('%s %d' % [k[1], S[key]], k[2], [btn('+1', func(): G.add_pt(key, 1), S.pts < 1), btn('+5', func(): G.add_pt(key, 5), S.pts < 5)])
+	btns([btn('แจกแต้มอัตโนมัติ', G.auto_pts, S.pts < 1), btn('เริ่มใหม่ทั้งหมด', _reset, false, '#d6204a')])
+
+func _reset() -> void:
+	var now = Time.get_ticks_msec() / 1000.0
+	if now - sure > 3:
+		sure = now
+		W.toast('แตะอีกครั้งเพื่อลบตัวละคร', '#ff9a9a')
+		return
+	W.reset_all()
+	skill_bar()
+	close_sheet()
+
+# ---------- skills ----------
+func open_skills() -> void:
+	var S: Dictionary = G.S
+	var p = G.sk_pts()
+	sheet_open('skill')
+	h3('สกิลนักดาบ')
+	para('แต้มสกิล %d (ได้ 1 แต้มต่อเลเวล) · ใส่ได้ 4 ท่า ออโต้ใช้ตามช่อง' % p)
+	for i in Data.SKILLS.size():
+		var k: Dictionary = Data.SKILLS[i]
+		var open: bool = S.lv >= k.lv
+		var l = G.skl(i)
+		var on: bool = S.slots.has(i)
+		var right = []
+		if open:
+			right.append(btn('อัป' if l < Data.SKMAX else 'MAX', func(): G.up_skill(i), not (p > 0 and l < Data.SKMAX)))
+			right.append(btn('ใส่แล้ว' if on else 'ใส่', func(): G.toggle_slot(i), false, '#12a150' if on else '#8793a8'))
+		else:
+			right.append(label('🔒', 18))
+		item_row('%s %s %s' % [k.ic, k.n, ('Lv%d' % l) if open else ''], G.skill_desc(i, l) if open else 'ปลดเมื่อ Lv %d · %s' % [k.lv, G.skill_desc(i, 1)], right, not open)
+	btns([btn('อัปอัตโนมัติ (ท่าที่ใส่)', G.auto_skill_pts, p < 1), btn('คืนแต้ม (ฟรี)', func(): G.S.sk = {}; G.save(); G.changed.emit(), false, '#d6204a')])
+
+# ---------- map ----------
+func open_map() -> void:
+	var S: Dictionary = G.S
+	sheet_open('map')
+	h3('แผนที่โรงเรียน')
+	para('🏫 ลุยในอาคาร' + ('' if S.boss > 0 or S.lv >= 10 else ' · เปิดเมื่อชนะบอสหรือ Lv 10'), 14, INK)
+	for i in Data.DUN.size():
+		var d: Dictionary = Data.DUN[i]
+		var b = int(S.dun.get(str(i), 0))
+		var o = G.unlocked_dun(i)
+		var done: bool = b >= d.floors
+		var prog = ('สถิติชั้น %d' % b) if d.floors == 999 else ('ผ่าน %d/%d ชั้น' % [b, d.floors])
+		item_row(('✅ ' if done else '') + d.n, 'Lv %d+ · %s' % [d.lv, prog], [btn('🔒' if not o else 'ฟาร์มซ้ำ' if done else 'เข้า', func(): W.enter(i); close_sheet(), not o)])
+	para('🌳 กลางแจ้ง', 14, INK)
+	for i in 3:
+		var z: Dictionary = Data.ZONES[i]
+		var lock: bool = S.lv < z.need
+		var here: bool = i == W.zone and W.dun == null
+		item_row(z.n, z.lv + (' · ต้อง Lv %d' % z.need if lock else ''), [btn('อยู่ที่นี่' if here else '🔒' if lock else 'ไป', func(): W.travel(i); close_sheet(), lock or here)])
+	para('ร้านสวัสดิการ', 14, INK)
+	item_row('🧪 ยาฟื้นพลัง x5', 'มีอยู่ %d' % S.pot, [btn('🪙100', func(): G.S.gold -= 100; G.S.pot += 5; G.save(); G.changed.emit(), S.gold < 100)])
+	item_row('💠 หินตีบวก x5', 'มีอยู่ %d' % S.stone, [btn('🪙250', func(): G.S.gold -= 250; G.S.stone += 5; G.save(); G.changed.emit(), S.gold < 250)])
+
+# ---------- gacha ----------
+func open_gacha() -> void:
+	var S: Dictionary = G.S
+	sheet_open('gacha')
+	h3('🎰 ตู้กาชาสวัสดิการ')
+	para('มีคูปอง 🎟️ %d · ได้จากผ่านชั้นในอาคาร บอส และภารกิจ' % S.tk, 14, INK)
+	btns([btn('สุ่ม 1 · 🎟️1', func(): _pull(1), S.tk < 1, '#f08a00'), btn('สุ่ม 10 · 🎟️9\nการันตีล้ำค่าขึ้นไป', func(): _pull(10), S.tk < 9, '#f08a00')])
+	btns([btn('แลกคูปอง 1 ใบ · 🪙500', func(): G.S.gold -= 500; G.S.tk += 1; G.save(); G.changed.emit(), S.gold < 500)])
+	var b = G.gacha_base()
+	stat_box('อัตรา: สัตว์เลี้ยง 3%% · ตำนาน 6%% · ล้ำค่า 18%% · หายาก 38%% · วัตถุดิบ 35%%\nการันตีตำนานหรือสัตว์เลี้ยงภายใน %d ครั้ง\nของที่ได้ตอนนี้: หายาก Lv%d · ล้ำค่า Lv%d · ตำนาน Lv%d' % [30 - S.pity, b + 1, b + 3, b + 5])
+	para('สัตว์เลี้ยง (ได้ซ้ำ = เลเวลขึ้น สูงสุด 10)', 14, INK)
+	var any = false
+	for k in Data.PETS:
+		if not S.pets.has(k):
+			continue
+		any = true
+		var d: Dictionary = Data.PETS[k]
+		var key: String = k
+		item_row('%s %s Lv%d' % [d.ic, d.n, G.pet_lv(k)], d.t + ' เพิ่มขึ้นตามเลเวล · ช่วยโจมตี', [btn('ใช้อยู่' if S.pet == k else 'พาไป', func(): G.S.pet = key; G.save(); G.changed.emit(), S.pet == k)])
+	if not any:
+		para('ยังไม่มี ลองสุ่มดู')
+
+func _pull(n: int) -> void:
+	var res = G.pull(n)
+	if res.is_empty():
+		return
+	var top = 0
+	for a in res:
+		top = max(top, a.r)
+	_clear_card()
+	var t = label('🌟 สัตว์เลี้ยง!' if top >= 4 else '🔥 ตำนาน!' if top == 3 else 'ผลการสุ่ม', 24, Color('#0d4a9c'))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	card.add_child(t)
+	var g = GridContainer.new()
+	g.columns = 1 if n == 1 else 2
+	g.add_theme_constant_override('h_separation', 6)
+	g.add_theme_constant_override('v_separation', 6)
+	card.add_child(g)
+	for i in res.size():
+		var a: Dictionary = res[i]
+		var pc = PanelContainer.new()
+		var s = sb(Color('#171f4d'), 12, 6, Color(a.c), 3)
+		if a.r >= 3:
+			s.shadow_color = Color(a.c); s.shadow_size = 10
+		pc.add_theme_stylebox_override('panel', s)
+		pc.size_flags_horizontal = SIZE_EXPAND_FILL
+		var v = VBoxContainer.new()
+		v.add_theme_constant_override('separation', 0)
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		pc.add_child(v)
+		if a.has('item'):
+			var ic = gear_icon(a.item, 38)
+			ic.size_flags_horizontal = SIZE_SHRINK_CENTER
+			v.add_child(ic)
+		else:
+			var ic = label(a.ic, 24, Color.WHITE)
+			ic.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			v.add_child(ic)
+		var nm = label(a.n, 12, Color(a.c))
+		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(nm)
+		var sm = label(a.s, 10, Color(1, 1, 1, .8))
+		sm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(sm)
+		g.add_child(pc)
+		pc.modulate.a = 0
+		var tw = create_tween()
+		tw.tween_interval(i * .13)
+		tw.tween_callback(func(): Sfx.play(400 + a.r * 200, .18 + a.r * .1, 'triangle', 700 + a.r * 350, .08))
+		tw.tween_property(pc, 'modulate:a', 1.0, .3)
+	card.add_child(btn('ตกลง', func(): modal.visible = false; open_gacha()))
+	modal.visible = true
+
+# ---------- start menu ----------
+func _clear_card() -> void:
+	for c in card.get_children():
+		card.remove_child(c)
+		c.queue_free()
+
+func menu() -> void:
+	_clear_card()
+	var t = label('นักล่าแก้ว', 28, Color('#0d4a9c'))
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	card.add_child(t)
+	for s in ['เศษแก้ววิเศษปลุกอสูรในโรงเรียนเนตรแก้ววิทยา\nเก็บเวล ฟาร์มของ ตีบวก แล้วโค่นพญาวานรแก้ว', '⚔️ ออโต้ฟาร์มเปิดอยู่\n🕹️ ลากนิ้วบนจอ = เดินเอง (คีย์บอร์ด WASD, 1-4 สกิล, Q ยา)\n🔴 บอสปล่อยวงแดง ลากออกมาให้ทัน']:
+		var l = label(s, 14)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		card.add_child(l)
+	var raw = G.load_raw()
+	if raw != null:
+		card.add_child(btn('เล่นต่อ Lv %d' % int(raw.get('lv', 1)), func(): _start(false)))
+	card.add_child(btn('สร้างตัวละครใหม่', func(): _start(true)))
+	var n = label('เกมสมมติ โรงเรียนและสถานที่ทั้งหมดแต่งขึ้น', 11, Color('#778899'))
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	card.add_child(n)
+	modal.visible = true
+
+func _start(is_new: bool) -> void:
+	modal.visible = false
+	W.begin(is_new)
+	_last_slots = []
+	skill_bar_if_changed()
+	hud()

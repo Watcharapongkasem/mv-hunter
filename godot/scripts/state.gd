@@ -1,0 +1,435 @@
+extends Node
+## Autoload "G": the save data (S) and every rule that works on it.
+## Ported from js/04-data.js, 08-gacha.js, 10-menus.js, 11-salvage.js
+
+const SAVE_PATH := 'user://mvsk4.json'
+
+signal changed # menus listen to this to redraw themselves
+
+var S: Dictionary = {}
+var font: Font
+
+func _ready() -> void:
+	font = load('res://fonts/Mitr-Medium.ttf')
+	# Mitr has no emoji; browsers give Godot no system fonts, so bundle one as a fallback
+	font.fallbacks = [load('res://fonts/NotoEmoji.ttf')]
+	Painter.font = font
+	S = fresh()
+
+func fresh() -> Dictionary:
+	return {lv = 1, xp = 0, pts = 0, str = 0, vit = 0, agi = 0, gold = 100, stone = 3, pot = 10,
+		eq = {w = {id = 1, s = 'w', r = 0, lv = 1, plus = 0, af = []}, a = null, r = null},
+		bag = [], uid = 2, kills = 0, boss = 0, q = 0, auto = true, salv = 0, zone = 0, wins = 0, tk = 10,
+		pets = {}, pet = null, pity = 0, dun = {}, sk = {}, slots = [0, 1, 2, 3]}
+
+# ---------- save ----------
+func save() -> void:
+	var f = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(S))
+
+func load_raw():
+	if not FileAccess.file_exists(SAVE_PATH):
+		return null
+	var v = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	return v if v is Dictionary else null
+
+func _item(it):
+	if it == null:
+		return null
+	var af = []
+	for a in it.get('af', []):
+		af.append([str(a[0]), int(a[1])])
+	return {id = int(it.id), s = str(it.s), r = int(it.r), lv = int(it.lv), plus = int(it.plus), af = af}
+
+func load_save() -> Dictionary:
+	var s = fresh()
+	var raw = load_raw()
+	if raw == null:
+		return s
+	for k in raw:
+		s[k] = raw[k]
+	# JSON turns every number into a float; put the ints back
+	for k in ['lv', 'xp', 'pts', 'str', 'vit', 'agi', 'gold', 'stone', 'pot', 'uid', 'kills', 'boss', 'q', 'salv', 'zone', 'wins', 'tk', 'pity']:
+		s[k] = int(s[k])
+	for k in ['w', 'a', 'r']:
+		s.eq[k] = _item(s.eq.get(k))
+	if s.eq.w == null:
+		s.eq.w = fresh().eq.w
+	var bag = []
+	for it in s.bag:
+		bag.append(_item(it))
+	s.bag = bag
+	for d in ['pets', 'dun', 'sk']:
+		var o = {}
+		for k in s[d]:
+			o[str(k)] = int(s[d][k])
+		s[d] = o
+	var slots = []
+	for i in s.slots:
+		slots.append(null if i == null else int(i))
+	s.slots = slots
+	return s
+
+# ---------- numbers ----------
+func need(l: int) -> int:
+	return int(round(60 * pow(l, 2.4) if l <= 10 else 60 * pow(10, 2.4) * pow(l / 10.0, 1.7)))
+
+func base(it) -> int:
+	var k: float = Data.RAR[it.r].m * (1 + .12 * it.plus)
+	if it.s == 'w':
+		return int(round((8 + it.lv * 3.2) * k))
+	if it.s == 'a':
+		return int(round((30 + it.lv * 14) * k))
+	return int(round((3 + it.lv * .5) * k))
+
+func armor_def(it) -> int:
+	return int(round(base(it) * .3))
+
+func reduction(def: float) -> float:
+	return min(.75, def / (def + 80 + S.lv * 8))
+
+func pet_lv(k: String) -> int:
+	return min(10, int(S.pets.get(k, 0)))
+
+func stats() -> Dictionary:
+	var atk: float = 10 + S.lv * 3 + S.str * 3
+	var hp: float = 120 + S.lv * 22 + S.vit * 24
+	var crit: float = 5 + S.agi * .8
+	var spd: float = S.agi * 2
+	var leech = 0.0
+	var def = 0.0
+	for k in S.eq:
+		var it = S.eq[k]
+		if it == null:
+			continue
+		if k == 'w': atk += base(it)
+		if k == 'a':
+			hp += base(it)
+			def += armor_def(it)
+		if k == 'r': crit += base(it)
+		for a in it.af:
+			match a[0]:
+				'atk': atk += a[1]
+				'hp': hp += a[1]
+				'crit': crit += a[1]
+				'spd': spd += a[1]
+				'leech': leech += a[1]
+	def += S.vit * .6
+	if S.pet != null:
+		var l = pet_lv(S.pet)
+		if S.pet == 'dog': atk *= 1 + l * .08
+		if S.pet == 'cat':
+			crit += l * 4
+			leech += l * .6
+	var H: Dictionary = W.H
+	if H and H.rage > 0:
+		atk *= 1 + H.rageAtk
+		spd += 40
+	return {atk = int(round(atk)), hp = int(round(hp)), crit = min(75, int(round(crit))), spd = min(100, int(round(spd))), leech = leech, def = int(round(def))}
+
+func power(it) -> float:
+	var w = {atk = 1.0, hp = .15, crit = 1.6, spd = 1.0, leech = 3.0}
+	var s: float = base(it) * (.15 if it.s == 'a' else 1.6 if it.s == 'r' else 1.0)
+	for a in it.af:
+		s += a[1] * w[a[0]]
+	return s
+
+func variant(it) -> int:
+	return int(it.id) % 3
+
+func iname(it) -> String:
+	var n: String
+	if Data.GNAMES.has(it.s):
+		n = Data.GNAMES[it.s][it.r][variant(it)]
+	else:
+		n = Data.SLOT[it.s].names[it.r]
+	return n + (' +%d' % it.plus if it.plus else '')
+
+func make_item(lv: int, r = null) -> Dictionary:
+	if r == null:
+		var x = randf()
+		r = 0 if x < .62 else 1 if x < .89 else 2 if x < .98 else 3
+	var s: String = ['w', 'w', 'a', 'a', 'r'].pick_random()
+	var keys = Data.AFF.keys()
+	keys.shuffle()
+	var per = {atk = 2 + lv * .9, hp = 10 + lv * 6, crit = 2 + lv * .3, spd = 4 + lv * .6, leech = 1 + lv * .25}
+	var af = []
+	for a in keys.slice(0, Data.RAR[r].a):
+		af.append([a, max(1, int(round(per[a] * randf_range(.7, 1.2))))])
+	var it = {id = S.uid, s = s, r = r, lv = lv, plus = 0, af = af}
+	S.uid += 1
+	return it
+
+func stat1(it) -> String:
+	var t = '%s +%d' % [Data.AFF[Data.SLOT[it.s].stat], base(it)]
+	if it.s == 'a':
+		t += ' · ป้องกัน +%d' % armor_def(it)
+	return t
+
+func is_better(it) -> bool:
+	var cur = S.eq[it.s]
+	return cur != null and cur.id != it.id and power(it) > power(cur)
+
+# ---------- skills ----------
+func skl(i: int) -> int:
+	return int(S.sk.get(str(i), 1))
+
+func boost(l: int) -> float:
+	return 1 + .12 * (l - 1)
+
+func pct(m: float, l: int) -> int:
+	return int(round(m * boost(l) * 100))
+
+func sk_pts() -> int:
+	var used = 0
+	for k in S.sk:
+		used += S.sk[k] - 1
+	return S.lv - 1 - used
+
+func skill_desc(i: int, l: int) -> String:
+	match i:
+		0: return 'ฟันรอบตัว ดาเมจ %d%%' % pct(1.8, l)
+		1: return 'พุ่งใส่เป้า ดาเมจ %d%% ชะงัก' % pct(2.6, l)
+		2: return 'ดาบตกใส่ทุกตัวในวงกว้าง %d%%' % pct(3.8, l)
+		3: return 'คลื่นทะลุแนวตรง %d%%' % pct(3.2, l)
+		4: return 'แช่แข็ง %.1f วิ ดาเมจ %d%% (บอสไม่ติดแข็ง)' % [2 + l * .15, pct(1.6, l)]
+		5: return 'ฟื้นเลือด %d%% และลดดาเมจ 60%% นาน 6 วิ' % (18 + l * 2)
+		6: return 'โจมตี +%d%% ตีเร็วขึ้น นาน 9 วิ' % (35 + l * 5)
+		_: return 'วาร์ปฟัน 8 ครั้ง ครั้งละ %d%%' % pct(1.7, l)
+
+func up_skill(i: int) -> void:
+	if sk_pts() < 1 or skl(i) >= Data.SKMAX or S.lv < Data.SKILLS[i].lv:
+		return
+	S.sk[str(i)] = skl(i) + 1
+	Sfx.play(600, .2, 'triangle', 1200, .08)
+	save(); changed.emit()
+
+func auto_skill_pts() -> void:
+	for _g in 200:
+		if sk_pts() <= 0:
+			break
+		var list = []
+		for i in S.slots:
+			if i != null and S.lv >= Data.SKILLS[i].lv and skl(i) < Data.SKMAX:
+				list.append(i)
+		if list.is_empty():
+			break
+		list.sort_custom(func(a, b): return skl(a) < skl(b))
+		S.sk[str(list[0])] = skl(list[0]) + 1
+	save(); changed.emit()
+
+func toggle_slot(i: int) -> void:
+	var at: int = S.slots.find(i)
+	if at >= 0:
+		S.slots[at] = null
+	else:
+		var free: int = S.slots.find(null)
+		if free < 0:
+			W.toast('ช่องเต็ม แตะ “ใส่แล้ว” เพื่อถอดก่อน', '#ffcf8a')
+			return
+		S.slots[free] = i
+	save(); changed.emit()
+
+# ---------- stat points ----------
+func add_pt(k: String, n: int) -> void:
+	n = min(n, S.pts)
+	S[k] += n
+	S.pts -= n
+	if k == 'vit':
+		W.H.hp += 24 * n
+	save(); changed.emit()
+
+func auto_pts() -> void:
+	while S.pts > 0:
+		var k: String = ['str', 'str', 'vit'][S.pts % 3]
+		S[k] += 1
+		S.pts -= 1
+		if k == 'vit':
+			W.H.hp += 24
+	save(); changed.emit()
+
+# ---------- bag ----------
+func salv_val(it) -> int:
+	return [1, 3, 8, 25][it.r] + it.plus * 2
+
+func up_cost(it) -> Dictionary:
+	return {gold = int(round((30 + it.lv * 8) * (1 + it.plus * .7))), stone = 1 + int(floor(it.plus * 1.2))}
+
+func find_item(id: int):
+	for k in S.eq:
+		if S.eq[k] != null and S.eq[k].id == id:
+			return S.eq[k]
+	for it in S.bag:
+		if it.id == id:
+			return it
+	return null
+
+func is_eq(it) -> bool:
+	return S.eq[it.s] != null and S.eq[it.s].id == it.id
+
+func keep(it) -> bool:
+	return it.plus > 0 or (S.eq[it.s] != null and power(it) > power(S.eq[it.s]))
+
+func equip(id: int) -> void:
+	for i in S.bag.size():
+		if S.bag[i].id == id:
+			var it = S.bag[i]
+			S.bag.remove_at(i)
+			if S.eq[it.s] != null:
+				S.bag.append(S.eq[it.s])
+			S.eq[it.s] = it
+			W.H.hp = min(W.H.hp, stats().hp)
+			save(); changed.emit()
+			return
+
+func salv_one(id: int) -> void:
+	for i in S.bag.size():
+		if S.bag[i].id == id:
+			S.stone += salv_val(S.bag[i])
+			S.bag.remove_at(i)
+			save(); changed.emit()
+			return
+
+func salv_ids(ids: Array) -> int:
+	var n = 0
+	var keep_list = []
+	for it in S.bag:
+		if it.id in ids:
+			n += salv_val(it)
+		else:
+			keep_list.append(it)
+	var count: int = S.bag.size() - keep_list.size()
+	S.bag = keep_list
+	S.stone += n
+	W.toast('ย่อย %d ชิ้น ได้ 💠%d' % [count, n], '#7ff5ff')
+	Sfx.play(700, .3, 'triangle', 200, .09)
+	quest(); save(); changed.emit()
+	return n
+
+func salv_all() -> void:
+	var ids = []
+	for it in S.bag:
+		if it.r < 2 and not it.plus and not is_better(it):
+			ids.append(it.id)
+	salv_ids(ids)
+
+## returns {ok, from} or null when it could not be tried
+func forge(id: int):
+	var it = find_item(id)
+	if it == null or it.plus >= 10:
+		return null
+	var c = up_cost(it)
+	if S.gold < c.gold or S.stone < c.stone:
+		return null
+	S.gold -= c.gold
+	S.stone -= c.stone
+	var from: int = it.plus
+	var ok = randf() * 100 < Data.RATE[it.plus]
+	if ok:
+		it.plus += 1
+	elif it.plus >= 6:
+		it.plus -= 1
+	quest(); save(); changed.emit()
+	return {ok = ok, from = from}
+
+# ---------- gacha ----------
+func gacha_base() -> int:
+	var m: int = S.lv
+	for i in Data.DUN.size():
+		var d = Data.DUN[i]
+		var f = int(S.dun.get(str(i), 0))
+		if f:
+			m = max(m, d.lv + (f - 1 if d.floors == 999 else int(floor((f - 1) * .6))))
+	return m
+
+func roll_one(min_r: bool) -> Dictionary:
+	S.pity += 1
+	var x = randf() * 100
+	var kind = 'pet' if x < 3 else 'g3' if x < 9 else 'g2' if x < 27 else 'g1' if x < 65 else 'mat'
+	if S.pity >= 30:
+		kind = 'pet' if randf() < .35 else 'g3'
+	if min_r and (kind == 'mat' or kind == 'g1'):
+		kind = 'g2'
+	if kind == 'pet' or kind == 'g3':
+		S.pity = 0
+	if kind == 'pet':
+		var k: String = Data.PETS.keys().pick_random()
+		var had = int(S.pets.get(k, 0))
+		if had >= 10:
+			S.stone += 50
+			return {c = '#ff5ad0', ic = Data.PETS[k].ic, n = 'หิน 💠50', s = 'สัตว์เลี้ยงเต็มแล้ว', r = 4}
+		S.pets[k] = had + 1
+		if S.pet == null:
+			S.pet = k
+		return {c = '#ff5ad0', ic = Data.PETS[k].ic, n = Data.PETS[k].n, s = 'เลเวล %d' % (had + 1) if had else 'สัตว์เลี้ยงใหม่!', r = 4}
+	if kind == 'mat':
+		var st = randf() < .6
+		var n = 5 + randi() % 10 if st else 3
+		if st: S.stone += n
+		else: S.pot += n
+		return {c = '#cbd5e1', ic = '💠' if st else '🧪', n = ('หินตีบวก' if st else 'ยาฟื้นพลัง') + ' x%d' % n, s = 'วัตถุดิบ', r = 0}
+	var r = int(kind[1])
+	var it = make_item(gacha_base() + Data.GBONUS[r], r)
+	var cur = S.eq[it.s]
+	var up: bool = cur == null or power(it) > power(cur)
+	S.bag.append(it)
+	return {c = Data.RAR[r].c, item = it, n = iname(it), s = Data.RAR[r].n + ' · Lv%d' % it.lv + ('  ▲ดีกว่า' if up else ''), r = r}
+
+func pull(n: int) -> Array:
+	var price = 9 if n == 10 else 1
+	if S.tk < price:
+		return []
+	if S.bag.size() + n > Data.BAG:
+		W.toast('กระเป๋าใกล้เต็ม ย่อยของก่อน', '#ff9a9a')
+		return []
+	S.tk -= price
+	var res = []
+	for i in n:
+		var need_r = n == 10 and i == 9 and not res.any(func(a): return a.r >= 2)
+		res.append(roll_one(need_r))
+	save(); changed.emit()
+	return res
+
+# ---------- quests ----------
+func cleared_count() -> int:
+	var n = 0
+	for i in Data.DUN.size():
+		if int(S.dun.get(str(i), 0)) >= Data.DUN[i].floors:
+			n += 1
+	return n
+
+func unlocked_dun(i: int) -> bool:
+	return (S.boss > 0 or S.lv >= 10) and (i == 0 or int(S.dun.get(str(i - 1), 0)) >= Data.DUN[i - 1].floors)
+
+func quest_value(k: String) -> int:
+	match k:
+		'kill': return S.kills
+		'lv': return S.lv
+		'boss': return S.boss
+		'dun': return cleared_count()
+	var m = 0
+	for it in S.eq.values() + S.bag:
+		if it != null:
+			m = max(m, it.plus)
+	return m
+
+func quest() -> void:
+	if S.q >= Data.QUEST.size():
+		return
+	var q = Data.QUEST[S.q]
+	if quest_value(q[0]) < q[1]:
+		return
+	var rw: Dictionary = q[3]
+	S.q += 1
+	S.gold += rw.get('gold', 0)
+	S.stone += rw.get('stone', 0)
+	S.pot += rw.get('pot', 0)
+	S.tk += rw.get('tk', 0)
+	if rw.has('item'):
+		var it = make_item(S.lv, rw.item)
+		if S.bag.size() < Data.BAG: S.bag.append(it)
+		else: S.stone += salv_val(it)
+	W.toast('📜 ภารกิจสำเร็จ! รับรางวัลแล้ว', '#7dff9a')
+	Sfx.play(600, .6, 'sine', 1200, .1)
+	save()

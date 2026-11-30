@@ -1,0 +1,3 @@
+.godot/
+# the web build in export/web is committed so GitHub Pages can host it; the zip is just for uploading
+export/*.zip

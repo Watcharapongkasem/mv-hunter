@@ -1,0 +1,82 @@
+@import url('https://fonts.googleapis.com/css2?family=Mitr:wght@300;400;500;600&display=swap');
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#0b2f63;font-family:Mitr,sans-serif;color:#17335c}
+#app{display:flex;flex-direction:column;height:100%;height:100dvh}
+header{background:linear-gradient(135deg,#0d4a9c,#1766c4);color:#fff;padding:7px 10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:13px}
+.row b{font-weight:500;color:#ffd866}
+.bars{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:4px;font-size:11px}
+.bar{height:7px;background:#ffffff33;border-radius:9px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:9px;transition:width .3s}
+#stage{flex:1;position:relative;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#toast{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:#102a52e8;color:#fff;padding:6px 14px;border-radius:20px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;width:max-content;max-width:92%;text-align:center}
+#zoom{position:absolute;right:8px;bottom:8px;display:flex;flex-direction:column;gap:6px}
+button{font-family:inherit;border:0;border-radius:12px;background:#1766c4;color:#fff;padding:9px 12px;font-size:14px;cursor:pointer;box-shadow:0 3px 0 #0003}
+button:active{transform:translateY(2px);box-shadow:none}
+button:disabled{opacity:.4}
+#zoom button{width:40px;height:40px;padding:0;font-size:20px;background:#fff;color:#1766c4}
+footer{background:#fff;padding:8px 10px calc(8px + env(safe-area-inset-bottom));display:flex;gap:8px}
+footer button{flex:1}
+#go{background:linear-gradient(#ffb52e,#f08a00);flex:1.6;font-weight:600}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:78%;overflow:auto;background:#fff;border-radius:20px 20px 0 0;padding:14px;box-shadow:0 -6px 30px #0006;display:none;z-index:3}
+.sheet h3{font-weight:600;font-size:17px;margin-bottom:4px;padding-right:44px}
+.sheet p{font-size:12.5px;color:#567;margin-bottom:8px}
+.close{position:absolute;right:10px;top:10px;background:#e8eef7;color:#17335c;padding:5px 11px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #e6edf6;font-size:14px}
+.item small{display:block;color:#678;font-size:11.5px}
+.item button{white-space:nowrap;font-size:13px}
+#modal{position:fixed;inset:0;background:#061a38b8;display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
+#card{background:#fff;border-radius:22px;padding:20px;width:100%;max-width:400px;max-height:92%;overflow:auto;text-align:center;animation:pop .35s}
+@keyframes pop{from{transform:scale(.85);opacity:0}}
+#card h1{font-size:24px;color:#0d4a9c;font-weight:600}
+#card p{font-size:13.5px;margin:8px 0;line-height:1.6}
+#card button{width:100%;margin-top:8px}
+.stars{font-size:40px;color:#ffb52e;letter-spacing:6px}
+header{background:linear-gradient(135deg,#1b1450,#1766c4)}
+.hb{position:relative;height:13px;background:#0006;border-radius:9px;overflow:hidden;margin-top:4px}
+.hb i{display:block;height:100%}
+.hb span{position:absolute;inset:0;font-size:10px;line-height:13px;text-align:center}
+#quest{position:absolute;left:8px;top:8px;background:#10173acc;color:#ffe9a3;border-radius:10px;padding:4px 10px;font-size:12px;max-width:94%}
+#toast{top:42px}
+#pad{position:absolute;right:8px;bottom:8px;display:flex;gap:7px;align-items:flex-end}
+#skills{display:flex;gap:7px}
+#pad button{position:relative;width:56px;height:56px;border-radius:50%;padding:0;font-size:24px;background:#2a1f66;border:3px solid #8fe8ff;overflow:hidden}
+.sk s{position:absolute;inset:0;background:#000b;display:none;align-items:center;justify-content:center;text-decoration:none;font-size:14px}
+#pot em{position:absolute;bottom:0;left:0;right:0;font-size:11px;font-style:normal;background:#000a}
+#auto{position:absolute;left:8px;bottom:8px;background:#5b6b8c;border-radius:22px}
+#auto.on{background:#12a150}
+footer button{font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:10px}
+.cell{position:relative;background:#1b2552;border:3px solid;height:56px;padding:0;font-size:20px;line-height:1.1}
+.cell small{display:block;font-size:10px}
+.cell u{position:absolute;right:2px;top:0;color:#4dff8a;text-decoration:none;font-size:12px}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.btns button{flex:1;font-size:13px}
+.red{background:#d6204a}
+.stat{background:#eef3fb;border-radius:10px;padding:10px;font-size:13.5px;line-height:1.8;margin-bottom:8px}
+.stat span{color:#678;font-size:12px}
+.res{text-align:center;min-height:24px;font-size:17px}
+.forge{width:100%;background:linear-gradient(#ffb52e,#f08a00)}
+.sheet{max-height:82%}
+.pulls img{width:38px;height:38px;display:block;margin:0 auto}
+.pulls i{color:#4dff8a;font-style:normal;display:block}
+.cell.sel{background:#7a1f45!important;outline:3px solid #ff4d6d}
+.cell b{position:absolute;right:3px;top:0;color:#fff;font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chips button{background:#1b2552;border:3px solid;padding:5px 9px;font-size:12px}
+.pickbar{position:sticky;bottom:-14px;background:#fff;padding:6px 0 10px}
+.pickbar p{margin:0;color:#d6204a}
+.cell{height:62px!important}
+.cell img{width:40px;height:40px;display:block;margin:-6px auto 0}
+footer{gap:5px!important;padding-left:5px!important;padding-right:5px!important}footer button{font-size:12.5px!important}
+footer button{padding-left:2px;padding-right:2px;white-space:nowrap}
+.pulls{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:10px 0}
+.pulls.one{grid-template-columns:1fr}
+.pulls div{background:#171f4d;border:3px solid var(--c);border-radius:12px;color:#fff;padding:6px;display:flex;flex-direction:column;align-items:center;animation:flip .45s both}
+.pulls span{font-size:24px}
+.pulls b{font-size:12px;font-weight:500;color:var(--c)}
+.pulls small{font-size:10px;opacity:.8}
+.pulls .hot{box-shadow:0 0 16px 3px var(--c)}
+@keyframes flip{from{opacity:0;transform:rotateY(90deg) scale(.5)}}
+#auto{bottom:72px;left:auto;right:8px}
