@@ -51,11 +51,27 @@ func _ready() -> void:
 	ui.menu()
 	if '--test' in OS.get_cmdline_user_args():
 		_self_test()
-	if '--perf' in OS.get_cmdline_user_args() or (OS.has_feature('web') and str(JavaScriptBridge.eval('location.search')).contains('perf')):
+	var q = str(JavaScriptBridge.eval('location.search')) if OS.has_feature('web') else ''
+	# measuring switches, e.g. index.html?perftest&nolight
+	if q.contains('nolight'): light.visible = false
+	if q.contains('nomap'): world_map.visible = false
+	if q.contains('noglow'):
+		glow.visible = false
+		windows.visible = false
+	if q.contains('novig'): ui.vignette.visible = false
+	if q.contains('nofx'):
+		ground.visible = false
+		texts.visible = false
+	if '--perf' in OS.get_cmdline_user_args() or q.contains('perftest'):
 		_perf_test()
+	elif q.contains('perf') or '--fps' in OS.get_cmdline_user_args():
+		ui.show_fps()
 
-## performance test: godot --path . -- --perf  or  index.html?perf  (prints where each frame's time goes)
+## performance test: godot --path . -- --perf  or  index.html?perftest  (prints where each frame's time goes)
+## index.html?perf only shows an fps / GPU box on screen and leaves the game alone.
 func _perf_test() -> void:
+	G.no_save = true
+	ui.show_fps()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
 	await get_tree().create_timer(.3).timeout
@@ -93,6 +109,7 @@ func _perf_test() -> void:
 
 ## smoke test: godot --path . -- --test  (plays a little, opens every menu, saves screenshots to user://)
 func _self_test() -> void:
+	G.no_save = true
 	var shot := func(n: String):
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png('user://test_%s.png' % n)

@@ -25,6 +25,7 @@ var death: Label
 var hud_t = 0.0
 var sure = 0.0
 var forge_view = null
+var vignette: TextureRect
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -121,6 +122,7 @@ func _build_stage() -> void:
 	t.gradient = g; t.fill = GradientTexture2D.FILL_RADIAL
 	t.fill_from = Vector2(.5, .5); t.fill_to = Vector2(1.05, 1.05)
 	var v = TextureRect.new()
+	vignette = v
 	v.texture = t
 	v.stretch_mode = TextureRect.STRETCH_SCALE
 	v.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -332,6 +334,7 @@ func _draw_stage() -> void:
 
 # ---------- HUD ----------
 func _process(dt: float) -> void:
+	_fps_tick(dt)
 	hud_t += dt
 	if hud_t > .1 and W.running:
 		hud_t = 0
@@ -992,3 +995,42 @@ func _start(is_new: bool) -> void:
 	_last_slots = []
 	skill_bar_if_changed()
 	hud()
+
+# ---------- fps box (index.html?perf) ----------
+var fps_lbl: Label
+var _ft: Array = []
+var _fps_t = 0.0
+var _hitches = 0
+
+func show_fps() -> void:
+	fps_lbl = label('', 12, Color('#7dff9a'))
+	fps_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var pc = PanelContainer.new()
+	pc.add_theme_stylebox_override('panel', sb(Color(0, 0, 0, .7), 8, 4))
+	pc.add_child(fps_lbl)
+	pc.position = Vector2(8, 120)
+	pc.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(pc)
+
+func _fps_tick(dt: float) -> void:
+	if fps_lbl == null:
+		return
+	_ft.append(dt)
+	if dt > .025:
+		_hitches += 1
+	_fps_t += dt
+	if _fps_t < .5:
+		return
+	var total = 0.0
+	var worst = 0.0
+	for x in _ft:
+		total += x
+		worst = max(worst, x)
+	var gpu = RenderingServer.get_video_adapter_name()
+	fps_lbl.text = '%d fps · avg %.1f ms · worst %.0f ms\nslow frames (>25ms): %d in 0.5s\nGPU: %s\nscreen: %dx%d' % [
+		round(_ft.size() / total), total / _ft.size() * 1000, worst * 1000, _hitches, gpu,
+		get_viewport().get_visible_rect().size.x * get_viewport().get_final_transform().x.x,
+		get_viewport().get_visible_rect().size.y * get_viewport().get_final_transform().y.y]
+	_ft.clear()
+	_fps_t = 0
+	_hitches = 0

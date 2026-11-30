@@ -23,7 +23,11 @@ func fresh() -> Dictionary:
 		pets = {}, pet = null, pity = 0, dun = {}, sk = {}, slots = [0, 1, 2, 3]}
 
 # ---------- save ----------
+var no_save = false # the automatic tests must never overwrite the player's save
+
 func save() -> void:
+	if no_save:
+		return
 	var f = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(S))
