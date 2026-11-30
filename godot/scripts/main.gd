@@ -51,10 +51,10 @@ func _ready() -> void:
 	ui.menu()
 	if '--test' in OS.get_cmdline_user_args():
 		_self_test()
-	if '--perf' in OS.get_cmdline_user_args():
+	if '--perf' in OS.get_cmdline_user_args() or (OS.has_feature('web') and str(JavaScriptBridge.eval('location.search')).contains('perf')):
 		_perf_test()
 
-## performance test: godot --path . -- --perf  (prints where each frame's time goes)
+## performance test: godot --path . -- --perf  or  index.html?perf  (prints where each frame's time goes)
 func _perf_test() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
@@ -66,21 +66,25 @@ func _perf_test() -> void:
 	W.perf.clear()
 	var frames = 0
 	var worst = 0.0
+	var hitches = 0
 	var t0 = Time.get_ticks_usec()
 	var last = t0
 	while Time.get_ticks_usec() - t0 < 6_000_000:
 		await get_tree().process_frame
 		var now = Time.get_ticks_usec()
 		worst = max(worst, (now - last) / 1000.0)
+		if now - last > 25000:
+			hitches += 1
 		last = now
 		frames += 1
 	var total = (Time.get_ticks_usec() - t0) / 1000.0
-	print('PERF frames=%d avg=%.2fms fps=%d worst=%.1fms monsters=%d drawcalls=%d' % [frames, total / frames, frames * 1000 / total, worst, W.M.size(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
+	print('PERF frames=%d avg=%.2fms fps=%d worst=%.1fms hitches>25ms=%d monsters=%d drawcalls=%d' % [frames, total / frames, frames * 1000 / total, worst, hitches, W.M.size(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
 	var keys = W.perf.keys()
 	keys.sort_custom(func(a, b): return W.perf[a] > W.perf[b])
 	for k in keys:
 		print('PERF   %-14s %.2f ms/frame' % [k, W.perf[k] / 1000.0 / frames])
-	get_tree().quit()
+	if not OS.has_feature('web'):
+		get_tree().quit()
 
 ## smoke test: godot --path . -- --test  (plays a little, opens every menu, saves screenshots to user://)
 func _self_test() -> void:

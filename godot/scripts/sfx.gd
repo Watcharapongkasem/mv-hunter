@@ -22,7 +22,9 @@ func play(f: float, d := .1, type := 'triangle', to := -1.0, v := .05) -> void:
 	var key = '%d|%.2f|%s|%d|%.3f' % [f, d, type, to, v]
 	var s: AudioStreamWAV = _cache.get(key)
 	if s == null:
+		var t0 = Time.get_ticks_usec()
 		s = _make(f, d, type, max(30.0, to), v)
+		W.perf_add('sfx_make', Time.get_ticks_usec() - t0)
 		_cache[key] = s
 	var p = _players[_next]
 	_next = (_next + 1) % _players.size()
