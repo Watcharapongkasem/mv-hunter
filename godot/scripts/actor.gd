@@ -95,4 +95,4 @@ func _draw() -> void:
 				p.translate(0, -16)
 			Art.monster(p, m, W.S, W.T, not fly and _is_behind(m.x, m.y))
 	p.end()
-	W.perf_add('draw_actors', Time.get_ticks_usec() - t0)
+	W.perf_add('draw_' + kind, Time.get_ticks_usec() - t0)

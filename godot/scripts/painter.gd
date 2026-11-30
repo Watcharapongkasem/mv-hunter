@@ -24,6 +24,7 @@ var _stack: Array = []
 var _pts = PackedVector2Array()
 var _cols = PackedColorArray()
 var _idx = PackedInt32Array()
+var _rec = null # while recording: list of ops instead of drawing
 
 static func col(c) -> Color:
 	if c is Color:
@@ -82,7 +83,10 @@ func begin(c: CanvasItem) -> Painter:
 func flush() -> void:
 	if _idx.is_empty():
 		return
-	RenderingServer.canvas_item_add_triangle_array(rid, _idx, _pts, _cols)
+	if _rec != null:
+		_rec.append(['m', _pts, _cols, _idx])
+	else:
+		RenderingServer.canvas_item_add_triangle_array(rid, _idx, _pts, _cols)
 	_pts = PackedVector2Array(); _cols = PackedColorArray(); _idx = PackedInt32Array()
 
 func end() -> void:
@@ -196,6 +200,9 @@ func glow(x: float, y: float, r: float, color, a := 0.6) -> void:
 	if k.a <= 0.003:
 		return
 	flush()
+	if _rec != null:
+		_rec.append(['g', xf, Rect2(x - r, y - r, r * 2, r * 2), k])
+		return
 	ci.draw_set_transform_matrix(xf)
 	ci.draw_texture_rect(glow_texture(), Rect2(x - r, y - r, r * 2, r * 2), false, k)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
@@ -241,4 +248,31 @@ func text(s: String, x: float, y: float, size: float, color, outline = null, ow 
 	if outline != null:
 		ci.draw_string_outline(font, Vector2(-w / 2, 0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, int(ow * k), c(outline))
 	ci.draw_string(font, Vector2(-w / 2, 0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c(color))
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+# ---------- record once, replay cheaply ----------
+## Run fn with this painter and keep the meshes it makes instead of drawing them.
+## Shapes are kept relative to the current transform, so replay() can put them anywhere.
+func record(fn: Callable) -> Array:
+	flush()
+	var saved_xf = xf
+	_rec = []
+	xf = Transform2D.IDENTITY
+	fn.call()
+	flush()
+	var ops = _rec
+	_rec = null
+	xf = saved_xf
+	return ops
+
+## draw recorded ops at the current transform: no shape math, just hand the stored meshes to the GPU
+func replay(ops: Array) -> void:
+	flush()
+	for op in ops:
+		if op[0] == 'm':
+			ci.draw_set_transform_matrix(xf)
+			RenderingServer.canvas_item_add_triangle_array(rid, op[3], op[1], op[2])
+		else:
+			ci.draw_set_transform_matrix(xf * op[1])
+			ci.draw_texture_rect(glow_texture(), op[2], false, op[3])
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)

@@ -271,44 +271,19 @@ static func monster(p: Painter, m: Dictionary, S: Dictionary, T: float, behind: 
 	var lg = sin(m.lunge * 16) * 5 if m.lunge > 0 else 0.0
 	p.translate(lg * m.face, 0)
 	p.scale(s * m.face, s)
-	var hop = absf(sin(m.ph)) * 3 if m.moving else 0.0
-	var k = sin(m.ph * 1.2) * 4 if m.moving else 0.0
-	if Data.TINT.has(m.type):
-		var c: String = '#ffffff' if f else Data.TINT[m.type][m.v]
-		_draw_mon(p, m, c, k, T)
-	elif m.type == 'monkey' or is_boss:
-		p.translate(0, -hop * (.4 if is_boss else 1.0))
-		var c: String = '#ffffff' if f else ('#4a2a66' if is_boss else ['#8a5598', '#9a5a3a', '#4a6a9a'][m.v])
-		p.line([[-6, -6], [-15, -6], [-16, -20], [-10, -18]], c, 2.5)
-		p.oval(-1, -8, 8, 7, c); p.oval(-5, -2, 3, 3, c); p.oval(5, -2, 3, 3, c)
-		p.oval(0, -19, 3, 3, c); p.oval(13, -19, 3, 3, c)
-		p.oval(6.5, -17, 7, 6.5, c); p.oval(7.5, -15.5, 5, 4.5, '#eac7da')
-		p.oval(5.5, -17, 1.4, 1.6, '#12e6f5'); p.oval(10, -17, 1.4, 1.6, '#12e6f5')
-		if is_boss:
-			p.tri([[0, -22], [1, -32], [5, -26], [7, -35], [9, -26], [13, -32], [13, -22]], '#ffd23f')
-			p.tri([[-4, -12], [-12, -24], [-7, -22], [-6, -30], [0, -17]], '#6ff0ff')
-	elif m.type == 'bird':
-		var y = -26 + sin(m.ph * .5) * 3; var w = sin(m.ph * 1.6) * 11
-		var c: String = '#ffffff' if f else ['#3b2f6b', '#6b2f3f', '#1f5a5a'][m.v]
-		p.tri([[-3, y], [-17, y - w - 3], [-8, y + 5]], c); p.tri([[1, y], [-4, y - w - 10], [7, y + 2]], c)
-		p.oval(0, y, 8, 6, c); p.oval(7, y - 3, 5, 4.5, c)
-		p.tri([[11, y - 4], [17, y - 2], [11, y]], '#ffb52e'); p.oval(8, y - 4, 1.4, 1.5, '#ff4d6d')
-	elif m.type == 'lizard':
-		var c: String = '#ffffff' if f else ['#66804f', '#8a6a45', '#4f6f80'][m.v]
-		var kk = sin(m.ph * .6) * (3.0 if m.moving else 0.0)
-		p.line([[-10, -6], [-18, -4 + kk], [-27, -7 - kk]], c, 4)
-		p.line([[-7, -6], [-7 + kk, 0]], c, 3); p.line([[6, -6], [6 - kk, 0]], c, 3)
-		p.oval(0, -8, 13, 7, c); p.oval(14, -10, 7, 5, c); p.oval(16, -12, 1.4, 1.4, '#ffe14a')
-		for x in [-8, -1, 6]:
-			p.tri([[x - 5, -11], [x - 1, -22], [x + 4, -18], [x + 5, -11]], '#b4bcc9')
-	else: # snake
-		var c: String = '#ffffff' if f else ['#2fae8f', '#b0502f', '#7a4ac0'][m.v]
-		var pts = []
-		for i in 7:
-			pts.append([-20 + i * 4.5, -4 + sin(m.ph * .7 + i) * 3.5])
-		pts.append([8, -13]); pts.append([7, -19])
-		p.line(pts, c, 6); p.line(pts, '#ffffff66', 1.5)
-		p.oval(9, -21, 7, 5.5, c); p.oval(11, -23, 1.4, 1.8, '#ff3b5c'); p.line([[15, -20], [20, -19]], '#ff5a7a', 1)
+	# The body is the expensive part. Its look only depends on these few things, so each
+	# combination is built once and replayed afterwards (animation is split into BODY_FRAMES steps).
+	var fi = int(fposmod(m.ph, BODY_PERIOD) / BODY_PERIOD * BODY_FRAMES)
+	var key = '%s|%d|%d|%d|%d|%d' % [m.type, m.v, int(m.moving), int(f), int(p.alpha < 1), fi]
+	var ops = _body_cache.get(key)
+	if ops == null:
+		if _body_cache.size() > 4000:
+			_body_cache.clear()
+		var ph = fi * BODY_PERIOD / BODY_FRAMES
+		var frame = {type = m.type, v = m.v, moving = m.moving, ph = ph}
+		ops = p.record(func(): _body(p, frame, f, is_boss, ph / 9.0))
+		_body_cache[key] = ops
+	p.replay(ops)
 	var top: float = 112.0 if is_boss else ((118.0 if d.fly else 102.0) if m.warden else d.h * (1.4 if m.elite else 1.0))
 	if m.ice > 0:
 		p.oval(0, -26 if d.fly else -14, 18, 19, '#bff4ff99')
@@ -493,3 +468,47 @@ static func pet(p: Painter, kind: String, face: int, T: float) -> void:
 			p.tri([[0, -22], [1, -31], [7, -25]], c); p.tri([[9, -25], [15, -31], [15, -21]], c)
 		p.oval(7, -20, 1.5, 2, '#134e8a'); p.oval(12, -20, 1.5, 2, '#134e8a')
 	p.restore()
+
+const BODY_FRAMES = 32
+const BODY_PERIOD = 4 * PI # m.ph grows 9/s, so one loop of the animation is ~1.4 s
+static var _body_cache = {}
+
+static func _body(p: Painter, m: Dictionary, f: bool, is_boss: bool, T: float) -> void:
+	var hop = absf(sin(m.ph)) * 3 if m.moving else 0.0
+	var k = sin(m.ph * 1.2) * 4 if m.moving else 0.0
+	if Data.TINT.has(m.type):
+		var c: String = '#ffffff' if f else Data.TINT[m.type][m.v]
+		_draw_mon(p, m, c, k, T)
+	elif m.type == 'monkey' or is_boss:
+		p.translate(0, -hop * (.4 if is_boss else 1.0))
+		var c: String = '#ffffff' if f else ('#4a2a66' if is_boss else ['#8a5598', '#9a5a3a', '#4a6a9a'][m.v])
+		p.line([[-6, -6], [-15, -6], [-16, -20], [-10, -18]], c, 2.5)
+		p.oval(-1, -8, 8, 7, c); p.oval(-5, -2, 3, 3, c); p.oval(5, -2, 3, 3, c)
+		p.oval(0, -19, 3, 3, c); p.oval(13, -19, 3, 3, c)
+		p.oval(6.5, -17, 7, 6.5, c); p.oval(7.5, -15.5, 5, 4.5, '#eac7da')
+		p.oval(5.5, -17, 1.4, 1.6, '#12e6f5'); p.oval(10, -17, 1.4, 1.6, '#12e6f5')
+		if is_boss:
+			p.tri([[0, -22], [1, -32], [5, -26], [7, -35], [9, -26], [13, -32], [13, -22]], '#ffd23f')
+			p.tri([[-4, -12], [-12, -24], [-7, -22], [-6, -30], [0, -17]], '#6ff0ff')
+	elif m.type == 'bird':
+		var y = -26 + sin(m.ph * .5) * 3; var w = sin(m.ph * 1.6) * 11
+		var c: String = '#ffffff' if f else ['#3b2f6b', '#6b2f3f', '#1f5a5a'][m.v]
+		p.tri([[-3, y], [-17, y - w - 3], [-8, y + 5]], c); p.tri([[1, y], [-4, y - w - 10], [7, y + 2]], c)
+		p.oval(0, y, 8, 6, c); p.oval(7, y - 3, 5, 4.5, c)
+		p.tri([[11, y - 4], [17, y - 2], [11, y]], '#ffb52e'); p.oval(8, y - 4, 1.4, 1.5, '#ff4d6d')
+	elif m.type == 'lizard':
+		var c: String = '#ffffff' if f else ['#66804f', '#8a6a45', '#4f6f80'][m.v]
+		var kk = sin(m.ph * .6) * (3.0 if m.moving else 0.0)
+		p.line([[-10, -6], [-18, -4 + kk], [-27, -7 - kk]], c, 4)
+		p.line([[-7, -6], [-7 + kk, 0]], c, 3); p.line([[6, -6], [6 - kk, 0]], c, 3)
+		p.oval(0, -8, 13, 7, c); p.oval(14, -10, 7, 5, c); p.oval(16, -12, 1.4, 1.4, '#ffe14a')
+		for x in [-8, -1, 6]:
+			p.tri([[x - 5, -11], [x - 1, -22], [x + 4, -18], [x + 5, -11]], '#b4bcc9')
+	else: # snake
+		var c: String = '#ffffff' if f else ['#2fae8f', '#b0502f', '#7a4ac0'][m.v]
+		var pts = []
+		for i in 7:
+			pts.append([-20 + i * 4.5, -4 + sin(m.ph * .7 + i) * 3.5])
+		pts.append([8, -13]); pts.append([7, -19])
+		p.line(pts, c, 6); p.line(pts, '#ffffff66', 1.5)
+		p.oval(9, -21, 7, 5.5, c); p.oval(11, -23, 1.4, 1.8, '#ff3b5c'); p.line([[15, -20], [20, -19]], '#ff5a7a', 1)
