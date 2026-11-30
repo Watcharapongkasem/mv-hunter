@@ -1,11 +1,18 @@
 class_name Painter
 extends RefCounted
 ## Canvas-2D-like drawing helper so the original art code ports almost line by line.
-## Use inside a CanvasItem's _draw(): p.begin(self) ... draw calls ...
+## Use inside a CanvasItem's _draw():  p.begin(self) ... draw calls ... p.end()
+##
+## Speed: the web (Compatibility) renderer sends every polygon to the GPU as its own draw call,
+## so this painter transforms shapes on the CPU and collects them into ONE triangle mesh,
+## sent with a single call when a glow/text needs to go in between, or at end().
 
 static var _cc = {}
 static var _glow: Texture2D
 static var _circle: PackedVector2Array
+static var _circle_idx: PackedInt32Array
+static var _cap: PackedVector2Array
+static var _cap_idx: PackedInt32Array
 static var font: Font
 
 var ci: CanvasItem
@@ -14,7 +21,9 @@ var xf = Transform2D.IDENTITY
 var alpha = 1.0
 var flash = false # draw every shape white (hit flash)
 var _stack: Array = []
-var _dirty = true
+var _pts = PackedVector2Array()
+var _cols = PackedColorArray()
+var _idx = PackedInt32Array()
 
 static func col(c) -> Color:
 	if c is Color:
@@ -41,22 +50,43 @@ static func glow_texture() -> Texture2D:
 		_glow = t
 	return _glow
 
-static func _unit_circle() -> PackedVector2Array:
+static func _fan(n: int) -> Array:
+	var pts = PackedVector2Array()
+	var idx = PackedInt32Array()
+	for i in n:
+		var a = TAU * i / n
+		pts.append(Vector2(cos(a), sin(a)))
+	for i in range(1, n - 1):
+		idx.append_array([0, i, i + 1])
+	return [pts, idx]
+
+static func _init_shapes() -> void:
 	if _circle.is_empty():
-		for i in 22:
-			var a = TAU * i / 22.0
-			_circle.append(Vector2(cos(a), sin(a)))
-	return _circle
+		var f = _fan(20)
+		_circle = f[0]; _circle_idx = f[1]
+		f = _fan(8)
+		_cap = f[0]; _cap_idx = f[1]
 
 func begin(c: CanvasItem) -> Painter:
+	_init_shapes()
 	ci = c
 	rid = c.get_canvas_item()
 	xf = Transform2D.IDENTITY
 	alpha = 1.0
 	flash = false
 	_stack.clear()
-	_dirty = true
+	_pts.clear(); _cols.clear(); _idx.clear()
 	return self
+
+## send everything collected so far as one draw call
+func flush() -> void:
+	if _idx.is_empty():
+		return
+	RenderingServer.canvas_item_add_triangle_array(rid, _idx, _pts, _cols)
+	_pts = PackedVector2Array(); _cols = PackedColorArray(); _idx = PackedInt32Array()
+
+func end() -> void:
+	flush()
 
 func save() -> void:
 	_stack.push_back([xf, alpha])
@@ -65,24 +95,15 @@ func restore() -> void:
 	var s = _stack.pop_back()
 	xf = s[0]
 	alpha = s[1]
-	_dirty = true
 
 func translate(x: float, y: float) -> void:
 	xf = xf * Transform2D(0.0, Vector2(x, y))
-	_dirty = true
 
 func rotate(a: float) -> void:
 	xf = xf * Transform2D(a, Vector2.ZERO)
-	_dirty = true
 
 func scale(sx: float, sy: float) -> void:
 	xf = xf * Transform2D(Vector2(sx, 0), Vector2(0, sy), Vector2.ZERO)
-	_dirty = true
-
-func _ready_draw() -> void:
-	if _dirty:
-		ci.draw_set_transform_matrix(xf)
-		_dirty = false
 
 func c(v, a := 1.0) -> Color:
 	var k = Color.WHITE if flash else col(v)
@@ -99,18 +120,24 @@ static func pv(pts) -> PackedVector2Array:
 		out[i] = q if q is Vector2 else Vector2(q[0], q[1])
 	return out
 
+## add a mesh given in local (untransformed) coordinates
+func _add(local: PackedVector2Array, idx: PackedInt32Array, k: Color) -> void:
+	if k.a <= 0.003:
+		return
+	var base = _pts.size()
+	_pts.append_array(xf * local)
+	var cols = PackedColorArray()
+	cols.resize(local.size())
+	cols.fill(k)
+	_cols.append_array(cols)
+	for i in idx:
+		_idx.append(base + i)
+
 # ---------- primitives ----------
 func oval(x: float, y: float, rx: float, ry: float, color) -> void:
-	_ready_draw()
-	var u = _unit_circle()
-	var pts = PackedVector2Array()
-	pts.resize(u.size())
-	for i in u.size():
-		pts[i] = Vector2(x + u[i].x * rx, y + u[i].y * ry)
-	ci.draw_colored_polygon(pts, c(color))
+	_add(Transform2D(Vector2(rx, 0), Vector2(0, ry), Vector2(x, y)) * _circle, _circle_idx, c(color))
 
 func tri(pts, color) -> void:
-	_ready_draw()
 	var p = pv(pts)
 	if p.size() < 3:
 		return
@@ -118,26 +145,38 @@ func tri(pts, color) -> void:
 	if idx.is_empty():
 		for i in range(1, p.size() - 1):
 			idx.append_array([0, i, i + 1])
-	var k = c(color)
-	var cols = PackedColorArray()
-	cols.resize(p.size())
-	cols.fill(k)
-	RenderingServer.canvas_item_add_triangle_array(rid, idx, p, cols)
+	_add(p, idx, c(color))
+
+const _QUAD = [0, 1, 2, 0, 2, 3]
+func _segments(p: PackedVector2Array, k: Color, w: float) -> void:
+	if k.a <= 0.003 or p.size() < 2:
+		return
+	var h = w * .5
+	var local = PackedVector2Array()
+	var idx = PackedInt32Array()
+	for i in p.size() - 1:
+		var a = p[i]; var b = p[i + 1]
+		var d = b - a
+		if d.length_squared() < 1e-6:
+			continue
+		var n = Vector2(-d.y, d.x).normalized() * h
+		var o = local.size()
+		local.append_array([a + n, b + n, b - n, a - n])
+		for q in _QUAD:
+			idx.append(o + q)
+	_add(local, idx, k)
 
 func line(pts, color, w: float) -> void:
-	_ready_draw()
 	var p = pv(pts)
 	var k = c(color)
-	ci.draw_polyline(p, k, w)
-	if w >= 2.0: # round caps like lineCap='round'
-		ci.draw_circle(p[0], w * 0.5, k)
-		ci.draw_circle(p[p.size() - 1], w * 0.5, k)
-		for i in range(1, p.size() - 1):
-			ci.draw_circle(p[i], w * 0.5, k)
+	_segments(p, k, w)
+	if w >= 2.0: # round caps and joints like lineCap='round'
+		var r = w * .5
+		for q in p:
+			_add(Transform2D(Vector2(r, 0), Vector2(0, r), q) * _cap, _cap_idx, k)
 
 func rect(x: float, y: float, w: float, h: float, color) -> void:
-	_ready_draw()
-	ci.draw_rect(Rect2(x, y, w, h), c(color))
+	_add(PackedVector2Array([Vector2(x, y), Vector2(x + w, y), Vector2(x + w, y + h), Vector2(x, y + h)]), PackedInt32Array(_QUAD), c(color))
 
 func round_rect(x: float, y: float, w: float, h: float, r: float, color) -> void:
 	tri(round_rect_pts(x, y, w, h, r), color)
@@ -153,17 +192,21 @@ static func round_rect_pts(x: float, y: float, w: float, h: float, r: float) -> 
 	return out
 
 func glow(x: float, y: float, r: float, color, a := 0.6) -> void:
-	_ready_draw()
-	ci.draw_texture_rect(glow_texture(), Rect2(x - r, y - r, r * 2, r * 2), false, c(color, a))
+	var k = c(color, a)
+	if k.a <= 0.003:
+		return
+	flush()
+	ci.draw_set_transform_matrix(xf)
+	ci.draw_texture_rect(glow_texture(), Rect2(x - r, y - r, r * 2, r * 2), false, k)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 func ellipse_line(x: float, y: float, rx: float, ry: float, color, w: float, a0 := 0.0, a1 := TAU) -> void:
-	_ready_draw()
-	var n = 28
+	var n = 24
 	var pts = PackedVector2Array()
 	for i in n + 1:
 		var a = a0 + (a1 - a0) * i / n
 		pts.append(Vector2(x + cos(a) * rx, y + sin(a) * ry))
-	ci.draw_polyline(pts, c(color), w)
+	_segments(pts, c(color), w)
 
 func arc(x: float, y: float, r: float, a0: float, a1: float, color, w: float) -> void:
 	ellipse_line(x, y, r, r, color, w, a0, a1)
@@ -178,15 +221,18 @@ func arc_fill(x: float, y: float, r: float, a0: float, a1: float, color) -> void
 
 ## vertical gradient rectangle
 func grad_rect(x: float, y: float, w: float, h: float, top, bottom) -> void:
-	_ready_draw()
 	var a = c(top); var b = c(bottom)
-	ci.draw_polygon(PackedVector2Array([Vector2(x, y), Vector2(x + w, y), Vector2(x + w, y + h), Vector2(x, y + h)]), PackedColorArray([a, a, b, b]))
+	var base = _pts.size()
+	_pts.append_array(xf * PackedVector2Array([Vector2(x, y), Vector2(x + w, y), Vector2(x + w, y + h), Vector2(x, y + h)]))
+	_cols.append_array(PackedColorArray([a, a, b, b]))
+	for q in _QUAD:
+		_idx.append(base + q)
 
 func star(x: float, y: float, r: float, color) -> void:
 	tri([[x - r, y], [x - r * .22, y - r * .22], [x, y - r], [x + r * .22, y - r * .22], [x + r, y], [x + r * .22, y + r * .22], [x, y + r], [x - r * .22, y + r * .22]], color)
 
 func text(s: String, x: float, y: float, size: float, color, outline = null, ow := 2.0) -> void:
-	_ready_draw()
+	flush()
 	# draw at a bigger font size and scale down so small world text stays sharp
 	var k = 4.0
 	var fs = int(round(size * k))
@@ -195,4 +241,4 @@ func text(s: String, x: float, y: float, size: float, color, outline = null, ow 
 	if outline != null:
 		ci.draw_string_outline(font, Vector2(-w / 2, 0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, int(ow * k), c(outline))
 	ci.draw_string(font, Vector2(-w / 2, 0), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c(color))
-	_dirty = true
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)

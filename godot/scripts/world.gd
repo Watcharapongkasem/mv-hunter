@@ -26,6 +26,11 @@ var walls: Array = []
 var props: Array = []
 var running = false
 
+## microseconds spent per part, summed until read (see main.gd --perf)
+var perf = {}
+func perf_add(k: String, us: int) -> void:
+	perf[k] = perf.get(k, 0) + us
+
 func _ready() -> void:
 	nav = Nav.new()
 	H = new_hero()

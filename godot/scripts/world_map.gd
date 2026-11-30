@@ -36,6 +36,7 @@ func _draw() -> void:
 		_draw_inside()
 	else:
 		_draw_base()
+	p.end()
 
 # ---------- outdoors ----------
 func poly(pts: Array, fill, stroke = null) -> void:

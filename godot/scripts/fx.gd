@@ -15,12 +15,15 @@ func _process(_dt: float) -> void:
 		queue_redraw()
 
 func _draw() -> void:
+	var t0 = Time.get_ticks_usec()
 	p.begin(self)
 	match layer:
 		'ground': _ground()
 		'glow': _glow()
 		'text': _text()
 		'windows': _windows()
+	p.end()
+	W.perf_add('fx_' + layer, Time.get_ticks_usec() - t0)
 
 ## warm light from the classroom windows (drawn once)
 func _windows() -> void:

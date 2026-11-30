@@ -508,6 +508,7 @@ class GearIcon extends Control:
 		var z = zoom * (0.95 if it.s == 'a' else 1.25)
 		p.scale(z, z)
 		Art.gear(p, it, W.T if animate else .35)
+		p.end()
 
 func gear_icon(it: Dictionary, sz := 40.0, animate := false) -> GearIcon:
 	var g = GearIcon.new()
@@ -663,6 +664,9 @@ class ForgeView extends Control:
 	func _process(_dt: float) -> void:
 		queue_redraw()
 	func _draw() -> void:
+		_paint()
+		p.end()
+	func _paint() -> void:
 		var t = Time.get_ticks_msec() / 1000.0
 		var f = t - t0
 		var w = size.x; var h = size.y
