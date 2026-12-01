@@ -8,58 +8,45 @@ static func fm(x: float) -> float:
 static func hsh(n: float) -> float:
 	return Data.hsh(n)
 
-# ---------- sword ----------
-static func sword(p: Painter, it: Dictionary, t: float) -> void:
-	var v: int = int(it.id) % 3
+# ---------- weapons ----------
+## [body, edge, grip] from the item's material (its level), tinted toward its rarity colour
+static func wcols(it: Dictionary) -> Array:
+	var m: Array = Data.MAT[Data.mat(it.lv)]
 	var r: int = it.r
-	var cols: Array = Data.BLADE[r][v]
-	var b: String = cols[0]; var e: String = cols[1]; var g: String = cols[2]
-	var pt = Data.tier(it.plus)
+	if r == 0:
+		return [m[1], m[2], m[3]]
+	var rc = Color(Data.RAR[r].c)
+	var k: float = [0.0, .16, .28, .4][r]
+	return ['#' + Color(m[1]).lerp(rc, k).to_html(false), '#' + Color(m[2]).lerp(rc, k * .5).to_html(false), m[3]]
+
+## any class weapon, drawn along +x from the hand at the origin
+static func weapon(p: Painter, it: Dictionary, t: float, job := '') -> void:
+	if job == '':
+		job = G.S.get('job', 'sword')
+	match job:
+		'axe': axe(p, it, t)
+		'bow': bow(p, it, t)
+		'mage': staff(p, it, t)
+		_: sword(p, it, t)
+
+## glow and fire behind a weapon of length ln (from +upgrade tier)
+static func _wfx_back(p: Painter, ln: float, pt: int, t: float, dy := 0.0) -> void:
 	var c: String = Data.AURA[pt]
-	var ln: float = [22, 26, 30, 33][r] + (-1 if v == 2 else 2 if v == 1 else 0)
 	if pt >= 2:
 		for i in 4:
-			p.glow(8 + ln * i / 3.0, -2 if v == 1 else 0, 6 + pt * 1.7 + sin(t * 7 + i) * 1.5, c, .2 + pt * .08)
+			p.glow(8 + ln * i / 3.0, dy * i / 3.0, 6 + pt * 1.7 + sin(t * 7 + i) * 1.5, c, .2 + pt * .08)
 	if pt >= 3:
 		for i in 7 + pt * 2:
 			var q = fm(t * 1.6 + hsh(i)); var x = 7 + ln * hsh(i + 9); var s = (1 - q) * (4.5 if pt == 4 else 3.2)
 			var cc = ('#ff8a1faa' if i % 3 else '#ffe45caa') if pt == 4 else '#b04bffaa'
 			p.tri([[x - s, 0], [x - q * 7, (-1 if i % 2 else 1) * (3 + q * (8 + pt * 2))], [x + s, 0]], cc)
-	var path: Array
-	if v == 0:
-		path = [[6, -2.6], [ln, -2.4 - r * .35], [ln + 7, 0], [ln, 2.4 + r * .35], [6, 2.6]]
-	elif v == 1:
-		path = [[6, -2], [ln * .55, -4.5], [ln, -8], [ln + 7, -11.5], [ln + 1, -4], [ln * .62, 0], [6, 2]]
-	else:
-		path = [[6, -2.5], [ln - 9, -4 - r * .5], [ln - 3, -7 - r * .6], [ln + 4, -5], [ln + 2, 4 + r * .5], [ln - 8, 4.5], [6, 2.5]]
-	p.tri(path, b)
-	# a darker back half gives the blade some volume
-	if v == 0:
-		p.tri([[6, 0], [ln + 7, 0], [ln, 2.4 + r * .35], [6, 2.6]], '#00000022')
-	var mid: Array = [[7, -.3], [ln * .58, -2.3], [ln + 4, -8.8]] if v == 1 else [[7, 0], [ln + (-1 if v == 2 else 3), -1.5 if v == 2 else 0]]
-	p.line(mid, e, 1)
-	if r >= 2:
-		for i in range(1, r + 1):
-			var x = 9 + i * (ln - 12) / (r + 1); var y = -i * 1.4 if v == 1 else 0.0
-			p.tri([[x - 2, y], [x, y - 2], [x + 2, y], [x, y + 2]], '#fff' if r == 3 else e)
-	if r == 3:
-		if v == 0:
-			p.tri([[12, -3], [17, -8], [19, -3]], b); p.tri([[12, 3], [17, 8], [19, 3]], b)
-		elif v == 1:
-			for i in 4:
-				p.tri([[11 + i * 6, 1 - i * 1.7], [13 + i * 6, 5 - i * 1.9], [16 + i * 6, -.5 - i * 1.7]], '#ffb020')
-		else:
-			p.line([[ln - 6, -7], [ln + 8, -9], [ln + 3, -2], [ln + 9, 2]], '#e6f9ff', 1.2)
-	var guard: String = ['#8a5a2b', '#cbd5e1', '#ffd23f', '#ffd23f'][r]
-	p.line([[4, -4 - r], [4, 4 + r]], guard, 2.4)
-	if r >= 2:
-		p.line([[4, -4 - r], [7, -6 - r]], guard, 1.8); p.line([[4, 4 + r], [7, 6 + r]], guard, 1.8)
-	p.oval(4, 0, 1.6, 1.6, ['', '#2fc4ff', '#ff3b5c', '#7ff5ff'][r] if r else g)
-	p.line([[-3, 0], [3, 0]], g, 3)
-	p.oval(-4, 0, 1.7, 1.7, guard)
+
+## sparkles and lightning over a weapon of length ln
+static func _wfx_front(p: Painter, ln: float, pt: int, t: float, dy := 0.0) -> void:
+	var c: String = Data.AURA[pt]
 	if pt:
 		var q = fm(t * .9)
-		p.star(7 + ln * q, -q * 9 if v == 1 else 0.0, 2 + pt * .7 * sin(q * 3.14), '#fff')
+		p.star(7 + ln * q, dy * q, 2 + pt * .7 * sin(q * 3.14), '#fff')
 	if pt >= 2:
 		var a0 = p.alpha
 		for i in pt * 2:
@@ -72,8 +59,188 @@ static func sword(p: Painter, it: Dictionary, t: float) -> void:
 		for j in 2:
 			var pts = []
 			for i in 6:
-				pts.append([6 + ln * i / 5.0, (hsh(k + i * 3 + j * 17) - .5) * 13 + (-i * 1.7 if v == 1 else 0.0)])
+				pts.append([6 + ln * i / 5.0, (hsh(k + i * 3 + j * 17) - .5) * 13 + dy * i / 5.0])
 			p.line(pts, '#fff' if j else '#ffe45c', .9)
+
+const GEM := ['', '#2fc4ff', '#ff3b5c', '#7ff5ff']
+const GUARD := ['#8a5a2b', '#cbd5e1', '#ffd23f', '#ffd23f']
+
+static func sword(p: Painter, it: Dictionary, t: float) -> void:
+	var v: int = int(it.id) % 3
+	var r: int = it.r
+	var mb: int = Data.mat(it.lv)
+	var cols: Array = wcols(it)
+	var b: String = cols[0]; var e: String = cols[1]; var g: String = cols[2]
+	var pt = Data.tier(it.plus)
+	var ln: float = [22, 26, 30, 33][r] + mb * .9 + (-1 if v == 2 else 2 if v == 1 else 0)
+	_wfx_back(p, ln, pt, t, -9.0 if v == 1 else 0.0)
+	var w: float = 2.4 + r * .35 + mb * .15
+	var path: Array
+	if v == 0:
+		path = [[6, -2.6], [ln, -w], [ln + 7, 0], [ln, w], [6, 2.6]]
+	elif v == 1:
+		path = [[6, -2], [ln * .55, -4.5], [ln, -8], [ln + 7, -11.5], [ln + 1, -4], [ln * .62, 0], [6, 2]]
+	else:
+		path = [[6, -2.5], [ln - 9, -4 - r * .5 - mb * .3], [ln - 3, -7 - r * .6 - mb * .3], [ln + 4, -5], [ln + 2, 4 + r * .5], [ln - 8, 4.5], [6, 2.5]]
+	p.tri(path, b)
+	# a darker back half gives the blade some volume
+	if v == 0:
+		p.tri([[6, 0], [ln + 7, 0], [ln, w], [6, 2.6]], '#00000022')
+	# higher material: saw teeth on the back of the blade
+	if mb >= 3 and v != 1:
+		for i in 2 + mb / 3:
+			var x = 11 + i * (ln - 16) / (2.0 + mb / 3)
+			var y0 = -w if v == 0 else -4.0 - r * .4
+			p.tri([[x, y0 + .5], [x + 2.5, y0 - 2.5 - mb * .2], [x + 4.5, y0 + .5]], b)
+	var mid: Array = [[7, -.3], [ln * .58, -2.3], [ln + 4, -8.8]] if v == 1 else [[7, 0], [ln + (-1 if v == 2 else 3), -1.5 if v == 2 else 0]]
+	p.line(mid, e, 1)
+	# glowing runes on the top materials
+	if mb >= 6:
+		for i in 3:
+			var x = 10 + i * (ln - 14) / 3.0
+			p.oval(x, -i * 1.6 if v == 1 else 0.0, 1.1, 1.1, '#7ff5ff' if mb == 6 else '#ff7ae0')
+	if r >= 2:
+		for i in range(1, r + 1):
+			var x = 9 + i * (ln - 12) / (r + 1); var y = -i * 1.4 if v == 1 else 0.0
+			p.tri([[x - 2, y], [x, y - 2], [x + 2, y], [x, y + 2]], '#fff' if r == 3 else e)
+	if r == 3:
+		if v == 0:
+			p.tri([[12, -3], [17, -8], [19, -3]], b); p.tri([[12, 3], [17, 8], [19, 3]], b)
+		elif v == 1:
+			for i in 4:
+				p.tri([[11 + i * 6, 1 - i * 1.7], [13 + i * 6, 5 - i * 1.9], [16 + i * 6, -.5 - i * 1.7]], '#ffb020')
+		else:
+			p.line([[ln - 6, -7], [ln + 8, -9], [ln + 3, -2], [ln + 9, 2]], '#e6f9ff', 1.2)
+	_hilt(p, r, mb, g)
+	_wfx_front(p, ln, pt, t, -9.0 if v == 1 else 0.0)
+
+## guard, grip and pommel; fancier with rarity and material
+static func _hilt(p: Painter, r: int, mb: int, g: String) -> void:
+	var guard: String = GUARD[r] if mb < 5 else '#ffd23f'
+	p.line([[4, -4 - r], [4, 4 + r]], guard, 2.4)
+	if r >= 2 or mb >= 4:
+		p.line([[4, -4 - r], [7, -6 - r]], guard, 1.8); p.line([[4, 4 + r], [7, 6 + r]], guard, 1.8)
+	p.oval(4, 0, 1.6, 1.6, GEM[r] if r else g)
+	p.line([[-3, 0], [3, 0]], g, 3)
+	if mb >= 2:
+		for x in [-2, 0, 2]:
+			p.line([[x, -1.5], [x + 1, 1.5]], guard, .7)
+	p.oval(-4, 0, 1.7, 1.7, guard)
+
+static func axe(p: Painter, it: Dictionary, t: float) -> void:
+	var v: int = int(it.id) % 3
+	var r: int = it.r
+	var mb: int = Data.mat(it.lv)
+	var cols: Array = wcols(it)
+	var b: String = cols[0]; var e: String = cols[1]; var g: String = cols[2]
+	var pt = Data.tier(it.plus)
+	var L: float = 21 + r * 2 + mb * .8
+	_wfx_back(p, L, pt, t)
+	p.line([[-5, 0], [L + 3, 0]], g if mb >= 2 else '#8a5a2b', 3)
+	if mb >= 2:
+		for x in [L * .35, L * .6]:
+			p.line([[x, -1.9], [x, 1.9]], e, 1.3)
+	var hs: float = 1 + r * .12 + mb * .05 # head size
+	if v == 1: # hammer
+		p.round_rect(L - 6 * hs, -8 * hs, 12 * hs, 16 * hs, 2, b)
+		p.line([[L - 6 * hs + 1, -8 * hs + 2], [L - 6 * hs + 1, 8 * hs - 2]], e, 1.2)
+		p.rect(L - 6 * hs - 1, -2, 12 * hs + 2, 4, '#00000030')
+		if mb >= 4:
+			for s in [-1, 1]:
+				p.tri([[L - 3, s * 8 * hs], [L, s * (12 + mb * .4) * hs], [L + 3, s * 8 * hs]], e)
+	else:
+		for s in ([-1, 1] if v == 2 else [-1]):
+			var hd = [[L - 5, s * 1.5], [L - 8 * hs, s * 9 * hs], [L + 2, s * 13 * hs], [L + 6 * hs, s * 5 * hs], [L + 4, s * 1.5]]
+			p.tri(hd, b)
+			p.line([[L - 8 * hs, s * 9 * hs], [L + 2, s * 13 * hs], [L + 6 * hs, s * 5 * hs]], e, 1.3)
+		if v == 0 and mb >= 3: # back spike
+			p.tri([[L - 3, 1.5], [L, 6 + r + mb * .4], [L + 3, 1.5]], b)
+	if mb >= 5: # spear tip on top
+		p.tri([[L + 3, -1.6], [L + 9 + mb * .5, 0], [L + 3, 1.6]], e)
+	if r >= 1:
+		p.oval(L - 1, 0, 1.6 + r * .3, 1.6 + r * .3, GEM[r])
+	if mb >= 6:
+		p.oval(L - 4, -5 * hs, 1, 1, '#7ff5ff'); p.oval(L + 1, -8 * hs, 1, 1, '#7ff5ff')
+	p.oval(-5, 0, 1.8, 1.8, GUARD[r])
+	_wfx_front(p, L, pt, t)
+
+## bow held at its grip; the limbs bend back to the string on -x
+static func bow(p: Painter, it: Dictionary, t: float) -> void:
+	var v: int = int(it.id) % 3
+	var r: int = it.r
+	var mb: int = Data.mat(it.lv)
+	var cols: Array = wcols(it)
+	var b: String = cols[0]; var e: String = cols[1]; var g: String = cols[2]
+	var pt = Data.tier(it.plus)
+	var H: float = (15 + r * 1.5 + mb * .7) * (1.25 if v == 2 else 1.0)
+	var bulge: float = 7 + (2 if v == 1 else 0)
+	p.save(); p.translate(0, H); p.rotate(-PI / 2)
+	_wfx_back(p, H * 2 - 8, pt, t)
+	p.restore()
+	var pts = []
+	for i in 13:
+		var s = -1 + i / 6.0
+		var x = bulge * (1 - s * s) - bulge
+		if v == 1 and absf(s) > .75: # recurve tips flick forward
+			x += (absf(s) - .75) * 26
+		pts.append([x, s * H])
+	var tip0: Array = pts[0]; var tip1: Array = pts[12]
+	p.line([tip0, tip1], e if mb >= 6 else '#e8e2d0', .8)
+	p.line(pts, b, 2.6 + r * .3 + (0.0 if v == 2 else .4))
+	p.line(pts.slice(3, 10), e, .8)
+	# blades on the tips from steel up
+	if mb >= 3:
+		for tip in [[tip0, -1], [tip1, 1]]:
+			var q: Array = tip[0]; var s: int = tip[1]
+			p.tri([[q[0] - 1.5, q[1]], [q[0] + 3 + mb * .3, q[1] + s * (4 + mb * .5)], [q[0] + 2, q[1] - s * 2]], e)
+	if r >= 2:
+		for s in [-1, 1]:
+			p.oval(bulge * .55 - bulge * .45, s * H * .45, 1.3, 1.3, GEM[r])
+	p.line([[0, -3.5], [0, 3.5]], g, 3.4)
+	p.oval(.5, 0, 1.5, 1.5, GEM[r] if r else GUARD[0])
+	p.save(); p.translate(0, H); p.rotate(-PI / 2)
+	_wfx_front(p, H * 2 - 8, pt, t)
+	p.restore()
+
+## staff or wand with a gem on the far end
+static func staff(p: Painter, it: Dictionary, t: float) -> void:
+	var v: int = int(it.id) % 3
+	var r: int = it.r
+	var mb: int = Data.mat(it.lv)
+	var cols: Array = wcols(it)
+	var b: String = cols[0]; var e: String = cols[1]; var g: String = cols[2]
+	var pt = Data.tier(it.plus)
+	var L: float = 24 + r * 2 + mb * 1.0 - (5 if v == 2 else 0)
+	var orb: String = ['#9fe8ff', '#4db2ff', '#ffd83d', '#ff8a1f'][r] if mb < 7 else '#e07bff'
+	_wfx_back(p, L, pt, t)
+	var shaft: String = '#8a5a2b' if mb == 0 else g
+	p.line([[-8, 0], [L, 0]], shaft, 2.4)
+	for x in [L * .25, L * .55] if mb >= 1 else []:
+		p.line([[x, -1.7], [x, 1.7]], b, 1.4)
+	var R: float = 3.5 + r * .6 + mb * .2
+	var cx: float = L + R + 1
+	p.glow(cx, 0, R * 3 + sin(t * 5) * 1.5, orb, .55)
+	if v == 0: # orb held by prongs
+		for s in [-1, 1]:
+			p.line([[L - 2, 0], [L + 1, s * (R + 1.5)], [cx + R * .5, s * (R + .5)]], b, 1.6)
+		p.oval(cx, 0, R, R, orb)
+		p.oval(cx - R * .35, -R * .35, R * .35, R * .35, '#ffffffcc')
+	elif v == 1: # crescent moon
+		p.arc(cx, 0, R + 3, .9, TAU - .9, b, 2.6)
+		p.oval(cx + 1, 0, R * .6, R * .6, orb)
+	else: # crystal cluster
+		p.tri([[L - 1, -2], [cx + R * 1.6, -R * .4], [L - 1, 2]], orb)
+		p.tri([[L, -1], [cx + R * .4, -R * 1.4], [L + 3, 1]], e)
+		p.tri([[L, 1], [cx + R * .4, R * 1.4], [L + 3, -1]], orb + 'cc')
+	if mb >= 3: # little wings beside the head
+		for s in [-1, 1]:
+			p.tri([[L - 3, s * 1.5], [L - 9 - mb * .4, s * (6 + mb * .5)], [L - 1, s * 3]], e)
+	if mb >= 5: # a ring floating round the head
+		p.ellipse_line(cx, 0, R * .9, R + 4, '#ffd23f', 1)
+	if r >= 2:
+		p.oval(L * .4, 0, 1.4, 1.4, GEM[r])
+	p.oval(-8, 0, 1.6, 1.6, GUARD[r])
+	_wfx_front(p, L, pt, t)
 
 # ---------- swordsman body; origin at the feet ----------
 static func body(p: Painter, a, t: float, moving: bool, flash: bool) -> void:
@@ -190,7 +357,8 @@ static func body(p: Painter, a, t: float, moving: bool, flash: bool) -> void:
 static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool, behind: bool) -> void:
 	var w: Dictionary = S.eq.w
 	var pt = Data.tier(w.plus)
-	var wc: String = Data.AURA[pt] if pt >= 2 else Data.BLADE[w.r][int(w.id) % 3][0]
+	var job: String = S.get('job', 'sword')
+	var wc: String = Data.AURA[pt] if pt >= 2 else wcols(w)[0]
 	p.save()
 	p.scale(Data.K, Data.K)
 	p.oval(0, 0, 11, 4, '#0006')
@@ -210,6 +378,20 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 	var sw: float = 1 - H.swing / .22 if H.swing > 0 else 0.0
 	var ang = -2 + sw * 3.2 if H.swing > 0 else -.75
 	p.translate(7, -15)
+	if job == 'bow' or job == 'mage':
+		# ranged: no swing arc; the bow kicks back, the staff thrusts forward
+		var kick = sin(sw * PI) if H.swing > 0 else 0.0
+		if job == 'bow':
+			p.translate(5 - 2.5 * kick, 1)
+			p.rotate(-.08 if H.swing > 0 else -.2)
+		else:
+			p.translate(3 * kick, -2 * kick)
+			p.rotate(-1.25 + kick * .6)
+		weapon(p, w, T, job)
+		p.oval(0, 0, 3, 3, '#f1c29a')
+		p.restore()
+		_hero_label(p, S, w, pt, job)
+		return
 	if H.swing > 0:
 		var R: float = 24 + w.r * 3 + pt * 2
 		var a0 = p.alpha
@@ -220,17 +402,29 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 			p.arc(0, 0, R + 8, -1.8, ang, '#ff6a1f' if pt == 4 else '#ff5ad0', 3)
 		p.alpha = a0
 	p.rotate(ang)
-	sword(p, w, T)
+	weapon(p, w, T, job)
 	p.oval(0, 0, 3, 3, '#f1c29a')
 	p.restore()
-	var n = 'Lv%d นักดาบ' % S.lv + (' ✦+%d' % w.plus if w.plus >= 4 else '')
+	_hero_label(p, S, w, pt, job)
+
+static func _hero_label(p: Painter, S: Dictionary, w: Dictionary, pt: int, job: String) -> void:
+	var n = 'Lv%d %s' % [S.lv, Data.JOBS[job].n] + (' ✦+%d' % w.plus if w.plus >= 4 else '')
 	p.text(n, 0, 8, 5, Data.AURA[pt] if pt >= 2 else '#fff', '#10173a', 1.5)
 
 # ---------- gear pictures for the bag / forge ----------
 static func gear(p: Painter, it: Dictionary, t: float) -> void:
 	var pt = Data.tier(it.plus)
 	if it.s == 'w':
-		p.save(); p.rotate(-.75); p.translate(-17, 4 if int(it.id) % 3 == 1 else 0); sword(p, it, t); p.restore()
+		var job: String = G.S.get('job', 'sword')
+		p.save()
+		if job == 'bow':
+			p.translate(5, 0); p.rotate(-.35); p.scale(.85, .85)
+		elif job == 'mage':
+			p.rotate(-.75); p.scale(.78, .78); p.translate(-20, 0)
+		else:
+			p.rotate(-.75); p.translate(-17 if job != 'mage' else -19, 4 if job == 'sword' and int(it.id) % 3 == 1 else 0)
+		weapon(p, it, t, job)
+		p.restore()
 	elif it.s == 'a':
 		p.save(); p.translate(0, 21); body(p, it, t, false, false); p.restore()
 	else:
@@ -257,7 +451,8 @@ static func monster(p: Painter, m: Dictionary, S: Dictionary, T: float, behind: 
 	var f: bool = m.flash > 0
 	var is_boss: bool = m.type == 'boss'
 	var d: Dictionary = Data.MT[m.type]
-	var s = 2.8 if is_boss else 2.2 if m.warden else 1.45 if m.elite else 1.0
+	var g: int = m.get('g', 0)
+	var s = (2.8 if is_boss else 2.2 if m.warden else 1.45 if m.elite else 1.0) * (1 + g * .05)
 	p.save()
 	p.scale(Data.K, Data.K)
 	p.save()
@@ -271,7 +466,7 @@ static func monster(p: Painter, m: Dictionary, S: Dictionary, T: float, behind: 
 	# The body is the expensive part. Its look only depends on these few things, so each
 	# combination is built once and replayed afterwards (animation is split into BODY_FRAMES steps).
 	var fi = int(fposmod(m.ph, BODY_PERIOD) / BODY_PERIOD * BODY_FRAMES)
-	p.replay(_mon_body(p, m.type, m.v, m.moving, fi))
+	p.replay(_mon_body(p, m.type, m.v, g, m.moving, fi))
 	var top: float = 112.0 if is_boss else ((118.0 if d.fly else 102.0) if m.warden else d.h * (1.4 if m.elite else 1.0))
 	if m.ice > 0:
 		p.oval(0, -26 if d.fly else -14, 18, 19, '#bff4ff99')
@@ -464,12 +659,13 @@ static var _body_cache = {}
 static func _body(p: Painter, m: Dictionary, f: bool, is_boss: bool, T: float) -> void:
 	var hop = absf(sin(m.ph)) * 3 if m.moving else 0.0
 	var k = sin(m.ph * 1.2) * 4 if m.moving else 0.0
+	var g: int = m.get('g', 0)
 	if Data.TINT.has(m.type):
-		var c: String = '#ffffff' if f else Data.TINT[m.type][m.v]
+		var c: String = '#ffffff' if f else _gc(Data.TINT[m.type][m.v], g)
 		_draw_mon(p, m, c, k, T)
 	elif m.type == 'monkey' or is_boss:
 		p.translate(0, -hop * (.4 if is_boss else 1.0))
-		var c: String = '#ffffff' if f else ('#4a2a66' if is_boss else ['#8a5598', '#9a5a3a', '#4a6a9a'][m.v])
+		var c: String = '#ffffff' if f else ('#4a2a66' if is_boss else _gc(['#8a5598', '#9a5a3a', '#4a6a9a'][m.v], g))
 		p.line([[-6, -6], [-15, -6], [-16, -20], [-10, -18]], c, 2.5)
 		p.oval(-1, -8, 8, 7, c); p.oval(-5, -2, 3, 3, c); p.oval(5, -2, 3, 3, c)
 		p.oval(0, -19, 3, 3, c); p.oval(13, -19, 3, 3, c)
@@ -480,12 +676,12 @@ static func _body(p: Painter, m: Dictionary, f: bool, is_boss: bool, T: float) -
 			p.tri([[-4, -12], [-12, -24], [-7, -22], [-6, -30], [0, -17]], '#6ff0ff')
 	elif m.type == 'bird':
 		var y = -26 + sin(m.ph * .5) * 3; var w = sin(m.ph * 1.6) * 11
-		var c: String = '#ffffff' if f else ['#3b2f6b', '#6b2f3f', '#1f5a5a'][m.v]
+		var c: String = '#ffffff' if f else _gc(['#3b2f6b', '#6b2f3f', '#1f5a5a'][m.v], g)
 		p.tri([[-3, y], [-17, y - w - 3], [-8, y + 5]], c); p.tri([[1, y], [-4, y - w - 10], [7, y + 2]], c)
 		p.oval(0, y, 8, 6, c); p.oval(7, y - 3, 5, 4.5, c)
 		p.tri([[11, y - 4], [17, y - 2], [11, y]], '#ffb52e'); p.oval(8, y - 4, 1.4, 1.5, '#ff4d6d')
 	elif m.type == 'lizard':
-		var c: String = '#ffffff' if f else ['#66804f', '#8a6a45', '#4f6f80'][m.v]
+		var c: String = '#ffffff' if f else _gc(['#66804f', '#8a6a45', '#4f6f80'][m.v], g)
 		var kk = sin(m.ph * .6) * (3.0 if m.moving else 0.0)
 		p.line([[-10, -6], [-18, -4 + kk], [-27, -7 - kk]], c, 4)
 		p.line([[-7, -6], [-7 + kk, 0]], c, 3); p.line([[6, -6], [6 - kk, 0]], c, 3)
@@ -493,13 +689,60 @@ static func _body(p: Painter, m: Dictionary, f: bool, is_boss: bool, T: float) -
 		for x in [-8, -1, 6]:
 			p.tri([[x - 5, -11], [x - 1, -22], [x + 4, -18], [x + 5, -11]], '#b4bcc9')
 	else: # snake
-		var c: String = '#ffffff' if f else ['#2fae8f', '#b0502f', '#7a4ac0'][m.v]
+		var c: String = '#ffffff' if f else _gc(['#2fae8f', '#b0502f', '#7a4ac0'][m.v], g)
 		var pts = []
 		for i in 7:
 			pts.append([-20 + i * 4.5, -4 + sin(m.ph * .7 + i) * 3.5])
 		pts.append([8, -13]); pts.append([7, -19])
 		p.line(pts, c, 6); p.line(pts, '#ffffff66', 1.5)
 		p.oval(9, -21, 7, 5.5, c); p.oval(11, -23, 1.4, 1.8, '#ff3b5c'); p.line([[15, -20], [20, -19]], '#ff5a7a', 1)
+	if g > 0 and not is_boss:
+		_grade_deco(p, m, g)
+
+## darker, richer body colour for stronger monsters
+static func _gc(c: String, g: int) -> String:
+	if g == 0:
+		return c
+	var col = Color(c)
+	match g:
+		1: col = col.darkened(.1)
+		2:
+			col.h = fposmod(col.h - .05, 1.0); col.s = minf(1, col.s * 1.25); col = col.darkened(.18)
+		3: col = col.lerp(Color('#4a1038'), .35)
+		_: col = col.lerp(Color('#140a28'), .5)
+	return '#' + col.to_html(false)
+
+## horns, crown and dark flames by level grade
+static func _grade_deco(p: Painter, m: Dictionary, g: int) -> void:
+	var hd: Array = Data.HEAD.get(m.type, [0, -30])
+	var bob = 0.0
+	match m.type:
+		'bird', 'bat': bob = sin(m.ph * .5) * 3
+		'ghost': bob = sin(m.ph * .35) * 3
+		'eye': bob = sin(m.ph * .4) * 3
+	var x: float = hd[0]; var y: float = hd[1] + bob
+	var ph: float = fposmod(m.ph, BODY_PERIOD) / BODY_PERIOD # 0..1, loops with the cached frames
+	if g >= 4: # dark flames rising round the body
+		for i in 5:
+			var q = fm(ph * 2 + i / 5.0)
+			var fx = (i - 2) * 6.0 + sin(q * 6 + i) * 2
+			var fy = -2 - q * 26
+			var sz = (1 - q) * 4 + 1
+			p.tri([[fx - sz, fy], [fx, fy - sz * 2.6], [fx + sz, fy]], '#a03bff88' if i % 2 else '#ff3bd088')
+	if g == 1: # small bone horns
+		for s in [-1, 1]:
+			p.tri([[x + s * 2, y + 2], [x + s * 6, y - 5], [x + s * 5, y + 2]], '#efe3c8')
+	else: # big curved dark horns with red tips
+		for s in [-1, 1]:
+			p.tri([[x + s * 1.5, y + 2], [x + s * 8, y - 3], [x + s * 9, y - 10], [x + s * 6.5, y - 4], [x + s * 5.5, y + 2]], '#2a1a22')
+			p.tri([[x + s * 8, y - 6], [x + s * 9, y - 10], [x + s * 6.8, y - 6.5]], '#ff4a5a')
+	if g >= 3: # floating crown
+		var cy = y - 6 - sin(ph * TAU) * 1.2
+		p.tri([[x - 6, cy], [x - 6.5, cy - 6], [x - 3, cy - 3], [x, cy - 8], [x + 3, cy - 3], [x + 6.5, cy - 6], [x + 6, cy]], '#ffd23f')
+		p.line([[x - 6, cy], [x + 6, cy]], '#c08a10', 1.2)
+		p.oval(x, cy - 3, 1.3, 1.3, '#ff3b5c' if g == 3 else '#7ff5ff')
+		if g >= 4:
+			p.oval(x - 4, cy - 2, .9, .9, '#7ff5ff'); p.oval(x + 4, cy - 2, .9, .9, '#7ff5ff')
 
 # ---------- body mesh cache ----------
 const HERO_FRAMES = 96 # one loop = 2*PI seconds, every hero animation repeats in that time
@@ -507,12 +750,12 @@ static var _warm: Array = [] # cache entries to build ahead of time, a little ea
 static var _queued = {}
 static var _wp: Painter
 
-static func _mon_body(p: Painter, type: String, v: int, moving: bool, fi: int) -> Array:
-	var key = 'm|%s|%d|%d|%d' % [type, v, int(moving), fi]
+static func _mon_body(p: Painter, type: String, v: int, g: int, moving: bool, fi: int) -> Array:
+	var key = 'm|%s|%d|%d|%d|%d' % [type, v, g, int(moving), fi]
 	var ops = _body_cache.get(key)
 	if ops == null:
 		var ph = fi * BODY_PERIOD / BODY_FRAMES
-		var frame = {type = type, v = v, moving = moving, ph = ph}
+		var frame = {type = type, v = v, g = g, moving = moving, ph = ph}
 		ops = p.record(func(): _body(p, frame, false, type == 'boss', ph / 9.0))
 		_body_cache[key] = ops
 	return ops
@@ -532,14 +775,14 @@ static func _hero_body(p: Painter, a, moving: bool, fi: int) -> Array:
 	return ops
 
 ## ask for every animation frame of a monster type/colour to be built ahead of time
-static func queue_monster(type: String, v: int) -> void:
-	var q = 'm|%s|%d' % [type, v]
+static func queue_monster(type: String, v: int, g := 0) -> void:
+	var q = 'm|%s|%d|%d' % [type, v, g]
 	if _queued.has(q):
 		return
 	_queued[q] = true
 	for fi in BODY_FRAMES:
 		for moving in [true, false]:
-			_warm.append(['m', type, v, moving, fi])
+			_warm.append(['m', type, v, g, moving, fi])
 
 static func queue_hero(a) -> void:
 	var q = 'h|' + _armor_key(a)
@@ -560,6 +803,6 @@ static func warm_step(budget_us: int) -> void:
 	while not _warm.is_empty() and Time.get_ticks_usec() - t0 < budget_us:
 		var w = _warm.pop_front()
 		if w[0] == 'm':
-			_mon_body(_wp, w[1], w[2], w[3], w[4])
+			_mon_body(_wp, w[1], w[2], w[3], w[4], w[5])
 		else:
 			_hero_body(_wp, w[1], w[2], w[3])

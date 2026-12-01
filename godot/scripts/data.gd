@@ -87,7 +87,7 @@ const RAR := [
 	{n='ตำนาน', c='#ff8a1f', m=2.2, a=3},
 ]
 const SLOT := {
-	w={n='ดาบ', ic='🗡️', stat='atk'},
+	w={n='อาวุธ', ic='🗡️', stat='atk'},
 	a={n='เกราะ', ic='🥋', stat='hp'},
 	r={n='แหวน', ic='💍', stat='crit', names=['แหวนยางรัด','แหวนทองแดง','แหวนตาแมว','แหวนจ่าฝูง']},
 }
@@ -144,16 +144,41 @@ const GBONUS := [0, 1, 3, 5]
 const RATE := [100,100,100,80,70,60,50,40,35,30]
 
 const GNAMES := {
-	w=[['ดาบไม้พละ','พร้าสนาม','ไม้บรรทัดเหล็ก'],['กระบี่เหล็ก','คาตานะคราม','ดาบใหญ่เหล็กกล้า'],['ดาบเนตรแก้ว','ดาบจันทร์ทอง','ปังตอมรกต'],['ดาบมหาวชิระ','ดาบเพลิงพญานาค','ดาบม่วงอสนี']],
 	a=[['เสื้อพละ','เกราะสนามกีฬา','เสื้อคลุมกันฝน'],['เกราะผ้ายันต์','เกราะเหล็กคราม','ชุดนินจาราตรี'],['ชุดจอมยุทธ์มรกต','เกราะทองขุนศึก','อาภรณ์อำพัน'],['ชุดเทพแก้วคราม','เกราะเพลิงครุฑ','อาภรณ์ราชันม่วง']],
 }
-# [blade, edge, grip]
-const BLADE := [
-	[['#a8743f','#d9a86a','#5a3517'],['#8d939c','#c9ced6','#6b3f1f'],['#b9c0c9','#f2f4f8','#39404c']],
-	[['#aebfd4','#ffffff','#1d3a8a'],['#4aa8ff','#e2f6ff','#14213d'],['#7c93b8','#dbe9ff','#243049']],
-	[['#ffd83d','#fffbe0','#8a2c0d'],['#ffb43d','#fff0b0','#3b1d5e'],['#2fd89a','#d6fff0','#14463a']],
-	[['#ff9a1f','#fff3c4','#7a1020'],['#ff3d55','#ffd0a0','#2a0f3a'],['#b05bff','#e6f9ff','#16103a']],
+
+## classes: the weapon the hero draws, stat multipliers and basic attack range
+const JOBS := {
+	sword={n='นักดาบ', ic='⚔️', atk=1.0, hp=1.0, spd=0, crit=0, def=0, reach=0, t='สมดุล ตีระยะประชิด'},
+	axe={n='นักรบขวาน', ic='🪓', atk=1.12, hp=1.25, spd=-15, crit=0, def=12, reach=0, t='เลือดหนา ตีแรง แต่ตีช้า'},
+	bow={n='นักธนู', ic='🏹', atk=.9, hp=.85, spd=20, crit=8, def=0, reach=92, t='ยิงไกล ตีเร็ว คริติคอลสูง ตัวบาง'},
+	mage={n='จอมเวท', ic='🔮', atk=1.22, hp=.8, spd=-10, crit=3, def=0, reach=80, t='เวทระยะไกล ดาเมจสูง ตัวบาง'},
+}
+const JOB_ORDER := ['sword', 'axe', 'bow', 'mage']
+## weapon nouns by class and variant (item id % 3)
+const WNOUN := {sword=['ดาบ','กระบี่','ดาบใหญ่'], axe=['ขวาน','ค้อน','ขวานคู่'], bow=['ธนูสั้น','ธนูโค้ง','ธนูยาว'], mage=['คทา','ไม้เท้าจันทร์','คทาผลึก']}
+const EPITHET := ['พญานาค', 'อสนี', 'ครุฑ']
+## weapon material by item level (one step every 5 levels): [name, body, edge, grip]
+const MAT := [
+	['ไม้', '#a8743f', '#d9a86a', '#5a3517'],
+	['สำริด', '#c07a3a', '#f2c088', '#4a2a14'],
+	['เหล็ก', '#8d939c', '#d4d9e0', '#3b2a1f'],
+	['เหล็กกล้า', '#aebfd4', '#ffffff', '#1d3a8a'],
+	['คราม', '#4aa8ff', '#e2f6ff', '#14213d'],
+	['ทองคำ', '#ffd83d', '#fffbe0', '#8a2c0d'],
+	['มรกต', '#2fd89a', '#d6fff0', '#14463a'],
+	['นิลกาฬ', '#7b4ae0', '#efe3ff', '#16103a'],
 ]
+static func mat(lv) -> int:
+	return clampi((int(lv) - 1) / 5, 0, MAT.size() - 1)
+
+## monster look grade by level: 0 plain, 1 small horns, 2 big horns, 3 crown, 4 crown + dark flames
+static func mgrade(lv) -> int:
+	return 0 if lv < 5 else 1 if lv < 10 else 2 if lv < 18 else 3 if lv < 28 else 4
+## top of the head per monster type, for horns and crowns
+const HEAD := {monkey=[6.5,-23], bird=[7,-33.5], lizard=[14,-15], snake=[9,-26], dog=[11,-23], slime=[0,-23],
+	bat=[0,-32.5], spider=[7,-16], toad=[5,-24], shroom=[0,-31], crab=[0,-19], ghost=[0,-43], golem=[.5,-39],
+	eye=[0,-39], knight=[0,-42], imp=[2,-28]}
 # [body, trim, cape, hair]
 const CLOTH := [
 	[['#2563eb','#ffd23f','#d6204a','#161017'],['#b91c1c','#f4f4f5','#1f2937','#161017'],['#4b7a3a','#e8d9a0','#33502a','#161017']],

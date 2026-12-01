@@ -85,9 +85,10 @@ func spawn(type: String, lv: int, at = null, elite := false) -> Dictionary:
 	var m = {type = type, lv = lv, elite = elite, v = randi() % 3, x = q.x, y = q.y, hx = q.x, hy = q.y,
 		hp = round(d.hp * k), atk = d.atk * (1.0 if type == 'boss' else 2.2 * (1 + .2 * (lv - 1)) * (1.5 if elite else 1.0)),
 		wait = randf_range(.3, 1), flash = 0.0, stun = 0.0, ice = 0.0, ph = randf_range(0, 9), face = 1, aggro = false,
-		slam = 0.0, cast = null, call = 12.0, lunge = 0.0, moving = false, dead = false, warden = '', skip = 0.0}
+		slam = 0.0, cast = null, call = 12.0, lunge = 0.0, moving = false, dead = false, warden = '', skip = 0.0,
+		g = 0 if type == 'boss' else Data.mgrade(lv)}
 	m.max = m.hp
-	Art.queue_monster(type, m.v)
+	Art.queue_monster(type, m.v, m.g)
 	M.append(m)
 	spawned.emit(m)
 	return m
@@ -538,7 +539,23 @@ func joy_on() -> bool:
 	return joy != null and joy.mag > .15
 
 func reach(m) -> float:
-	return 30.0 if m.type == 'boss' else 26.0 if m.warden else 18.0
+	var r = 30.0 if m.type == 'boss' else 26.0 if m.warden else 18.0
+	var j: float = G.job().reach
+	return max(r, j + r - 18) if j > 0 else r
+
+func ranged() -> bool:
+	return G.job().reach > 0
+
+## arrow or magic bolt flying to the target (the damage itself is dealt at once)
+func shoot(t: Dictionary) -> void:
+	var jk: String = S.job
+	var sc = 1.0 if t.type == 'boss' else 2.2 if t.warden else 1.45 if t.elite else 1.0
+	var h: float = Data.MT[t.type].h * .5 * sc * Data.K
+	FX.append({k = 'shot', job = jk, a = Vector2(H.x + H.face * 9 * Data.K, H.y - 15 * Data.K), b = Vector2(t.x, t.y - h), t = .13, max = .13})
+	if jk == 'bow':
+		Sfx.play(900, .07, 'triangle', 300, .04)
+	else:
+		Sfx.play(500, .14, 'sine', 1100, .04)
 
 func update(dt: float) -> void:
 	if not running:
@@ -627,6 +644,8 @@ func update(dt: float) -> void:
 			H.wait = .8 / (1 + s.spd / 100.0)
 			H.swing = .22
 			H.face = -1 if t.x < H.x else 1
+			if ranged():
+				shoot(t)
 			dmg_mon(t, 1)
 		if S.auto:
 			auto_skills(t)

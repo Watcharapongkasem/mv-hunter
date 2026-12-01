@@ -20,7 +20,18 @@ func fresh() -> Dictionary:
 	return {lv = 1, xp = 0, pts = 0, str = 0, vit = 0, agi = 0, gold = 100, stone = 3, pot = 10,
 		eq = {w = {id = 1, s = 'w', r = 0, lv = 1, plus = 0, af = []}, a = null, r = null},
 		bag = [], uid = 2, kills = 0, boss = 0, q = 0, auto = true, salv = 0, zone = 0, wins = 0, tk = 10,
-		pets = {}, pet = null, pity = 0, dun = {}, sk = {}, slots = [0, 1, 2, 3]}
+		pets = {}, pet = null, pity = 0, dun = {}, sk = {}, slots = [0, 1, 2, 3], job = 'sword'}
+
+func job() -> Dictionary:
+	return Data.JOBS.get(S.get('job', 'sword'), Data.JOBS.sword)
+
+func set_job(k: String) -> void:
+	if not Data.JOBS.has(k) or S.job == k:
+		return
+	S.job = k
+	save()
+	changed.emit()
+	W.toast('%s เปลี่ยนอาชีพเป็น%s' % [Data.JOBS[k].ic, Data.JOBS[k].n], '#ffd23f')
 
 # ---------- save ----------
 var no_save = false # the automatic tests must never overwrite the player's save
@@ -73,6 +84,7 @@ func load_save() -> Dictionary:
 	for i in s.slots:
 		slots.append(null if i == null else int(i))
 	s.slots = slots
+	s.job = str(s.job) if Data.JOBS.has(str(s.job)) else 'sword'
 	return s
 
 # ---------- numbers ----------
@@ -120,6 +132,8 @@ func stats() -> Dictionary:
 				'spd': spd += a[1]
 				'leech': leech += a[1]
 	def += S.vit * .6
+	var J = job()
+	atk *= J.atk; hp *= J.hp; spd += J.spd; crit += J.crit; def += J.def
 	if S.pet != null:
 		var l = pet_lv(S.pet)
 		if S.pet == 'dog': atk *= 1 + l * .08
@@ -130,7 +144,7 @@ func stats() -> Dictionary:
 	if H and H.rage > 0:
 		atk *= 1 + H.rageAtk
 		spd += 40
-	return {atk = int(round(atk)), hp = int(round(hp)), crit = min(75, int(round(crit))), spd = min(100, int(round(spd))), leech = leech, def = int(round(def))}
+	return {atk = int(round(atk)), hp = int(round(hp)), crit = min(75, int(round(crit))), spd = clampi(int(round(spd)), -50, 100), leech = leech, def = int(round(def))}
 
 func power(it) -> float:
 	var w = {atk = 1.0, hp = .15, crit = 1.6, spd = 1.0, leech = 3.0}
@@ -144,7 +158,12 @@ func variant(it) -> int:
 
 func iname(it) -> String:
 	var n: String
-	if Data.GNAMES.has(it.s):
+	if it.s == 'w':
+		# class weapon + material by item level, e.g. "ธนูยาวมรกต"
+		n = Data.WNOUN[S.get('job', 'sword')][variant(it)] + Data.MAT[Data.mat(it.lv)][0]
+		if it.r == 3:
+			n += Data.EPITHET[variant(it)]
+	elif Data.GNAMES.has(it.s):
 		n = Data.GNAMES[it.s][it.r][variant(it)]
 	else:
 		n = Data.SLOT[it.s].names[it.r]

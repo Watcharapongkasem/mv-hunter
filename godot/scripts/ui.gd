@@ -220,7 +220,7 @@ func _build_footer() -> void:
 	var row = HBoxContainer.new()
 	row.add_theme_constant_override('separation', 5)
 	foot_panel.add_child(row)
-	for k in [['bag', 'กระเป๋า', open_bag], ['stat', 'ค่าพลัง', open_stat], ['skill', 'สกิล', open_skills], ['map', 'แผนที่', open_map], ['gacha', '🎰 กาชา', open_gacha]]:
+	for k in [['bag', 'กระเป๋า', open_bag], ['stat', 'อาชีพ', open_stat], ['skill', 'สกิล', open_skills], ['map', 'แผนที่', open_map], ['gacha', '🎰 กาชา', open_gacha]]:
 		var b = btn(k[1], k[2])
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
 		b.add_theme_font_size_override('font_size', 13)
@@ -412,7 +412,7 @@ func hud() -> void:
 	style_btn(auto_btn, Color('#12a150') if S.auto else Color('#5b6b8c'), 22)
 	var p = G.sk_pts()
 	foot.skill.text = 'สกิล (%d)' % p if p > 0 else 'สกิล'
-	foot.stat.text = 'ค่าพลัง (%d)' % S.pts if S.pts else 'ค่าพลัง'
+	foot.stat.text = 'อาชีพ (%d)' % S.pts if S.pts else 'อาชีพ'
 	foot.bag.text = 'กระเป๋า ▲' if S.bag.any(func(it): return G.is_better(it)) else 'กระเป๋า'
 
 func show_toast(t: String, c: Color) -> void:
@@ -859,12 +859,21 @@ func open_stat() -> void:
 	var S: Dictionary = G.S
 	var s = G.stats()
 	sheet_open('stat')
-	h3('นักดาบ Lv %d' % S.lv)
-	stat_box('พลังโจมตี [b]%d[/b] · พลังชีวิต [b]%d[/b]\nคริติคอล [b]%d%%[/b] · ความเร็วตี [b]+%d%%[/b]\nป้องกัน [b]%d[/b] (ลดดาเมจ %d%%) · ดูดเลือด [b]%s%%[/b]' % [s.atk, s.hp, s.crit, s.spd, s.def, round(G.reduction(s.def) * 100), str(snappedf(s.leech, .1))])
+	h3('%s %s Lv %d' % [G.job().ic, G.job().n, S.lv])
+	stat_box('พลังโจมตี [b]%d[/b] · พลังชีวิต [b]%d[/b]\nคริติคอล [b]%d%%[/b] · ความเร็วตี [b]%+d%%[/b]\nป้องกัน [b]%d[/b] (ลดดาเมจ %d%%) · ดูดเลือด [b]%s%%[/b]' % [s.atk, s.hp, s.crit, s.spd, s.def, round(G.reduction(s.def) * 100), str(snappedf(s.leech, .1))])
 	para('แต้มคงเหลือ %d' % S.pts, 14, INK)
 	for k in [['str', '💪 พลัง', 'โจมตี +3'], ['vit', '❤️ กายา', 'ชีวิต +24 ป้องกัน +0.6'], ['agi', '🌪️ ว่องไว', 'คริ +0.8% ความเร็ว +2%']]:
 		var key: String = k[0]
 		item_row('%s %d' % [k[1], S[key]], k[2], [btn('+1', func(): G.add_pt(key, 1), S.pts < 1), btn('+5', func(): G.add_pt(key, 5), S.pts < 5)])
+	para('อาชีพ · เปลี่ยนได้ฟรีทุกเมื่อ อาวุธจะเปลี่ยนตามอาชีพ', 14, INK)
+	for k in Data.JOB_ORDER:
+		var j: Dictionary = Data.JOBS[k]
+		var on: bool = S.job == k
+		var bits = ['โจมตี %d%%' % roundi(j.atk * 100), 'ชีวิต %d%%' % roundi(j.hp * 100)]
+		if j.spd: bits.append('ความเร็ว %+d%%' % j.spd)
+		if j.crit: bits.append('คริ +%d%%' % j.crit)
+		if j.def: bits.append('ป้องกัน +%d' % j.def)
+		item_row('%s %s' % [j.ic, j.n], j.t + '\n' + ' · '.join(bits), [btn('ใช้อยู่' if on else 'เลือก', func(): G.set_job(k), on, '#12a150' if on else null)])
 	btns([btn('แจกแต้มอัตโนมัติ', G.auto_pts, S.pts < 1), btn('เริ่มใหม่ทั้งหมด', _reset, false, '#d6204a')])
 
 func _reset() -> void:
@@ -882,7 +891,7 @@ func open_skills() -> void:
 	var S: Dictionary = G.S
 	var p = G.sk_pts()
 	sheet_open('skill')
-	h3('สกิลนักดาบ')
+	h3('สกิล' + G.job().n)
 	para('แต้มสกิล %d (ได้ 1 แต้มต่อเลเวล) · ใส่ได้ 4 ท่า ออโต้ใช้ตามช่อง' % p)
 	for i in Data.SKILLS.size():
 		var k: Dictionary = Data.SKILLS[i]

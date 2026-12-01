@@ -76,6 +76,18 @@ func _glow() -> void:
 			'l':
 				p.line([f.a, f.b], f.c, 14 * f.t)
 				p.line([f.a, f.b], '#fff', 1)
+			'shot':
+				var q: float = 1 - f.t / f.max
+				var x: float = lerpf(f.a.x, f.b.x, q); var y: float = lerpf(f.a.y, f.b.y, q)
+				var u: Vector2 = (f.b - f.a).normalized()
+				if f.job == 'bow':
+					p.line([[x - u.x * 16, y - u.y * 16], [x, y]], '#fff3c4', 1.6)
+					p.tri([[x + u.x * 5, y + u.y * 5], [x - u.y * 2.5, y + u.x * 2.5], [x + u.y * 2.5, y - u.x * 2.5]], '#ffffff')
+					p.line([[x - u.x * 16, y - u.y * 16], [x - u.x * 30, y - u.y * 30]], '#ffe45c55', 3)
+				else:
+					p.line([[x - u.x * 22, y - u.y * 22], [x, y]], '#c45bff88', 6)
+					p.glow(x, y, 13, '#c45bff', 1)
+					p.oval(x, y, 3, 3, '#ffffff')
 			'wave':
 				var q: float = (1 - f.t / .4) * 140
 				var x: float = f.x + f.ux * q; var y: float = f.y + f.uy * q

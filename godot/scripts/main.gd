@@ -10,6 +10,7 @@ var actors: Node2D
 var glow: Node2D
 var texts: Node2D
 var cam: Camera2D
+var zoom_mul = 1.0 # the self-test zooms in for close-up screenshots
 var tint: CanvasModulate
 var light: PointLight2D
 var hero: Node2D
@@ -118,8 +119,10 @@ func _self_test() -> void:
 	await shot.call('menu')
 	ui._start(true)
 	G.S.lv = 12; G.S.gold = 99999; G.S.stone = 999; G.S.tk = 30; G.S.pts = 5
-	for i in 12:
-		G.S.bag.append(G.make_item(12, i % 4))
+	for i in 16: # weapons from Lv 1 to 38: every material step should look different
+		var it = G.make_item(1 + i * 5 / 2, i % 4)
+		if i < 12: it.s = 'w'
+		G.S.bag.append(it)
 	G.S.eq.w.plus = 9
 	await get_tree().create_timer(6).timeout
 	await shot.call('zone_a')
@@ -149,6 +152,25 @@ func _self_test() -> void:
 	W.travel(1)
 	await get_tree().create_timer(4).timeout
 	await shot.call('zone_d')
+	# monster look by level grade, side by side next to the hero
+	G.S.auto = false
+	W.clear_monsters()
+	zoom_mul = 2.4
+	for k in Data.JOB_ORDER:
+		G.S.job = k
+		await get_tree().create_timer(.8).timeout
+		await shot.call('job_' + k)
+	zoom_mul = 1.3
+	for row in 2:
+		for i in 5:
+			var ty = ['monkey', 'dog', 'knight', 'slime', 'imp'] if row == 0 else ['bird', 'spider', 'ghost', 'golem', 'eye']
+			var m = W.spawn(ty[i], [2, 7, 14, 22, 32][i], Vector2(W.H.x - 60 + i * 30, W.H.y - 70 + row * 45))
+			m.wait = 999.0; m.stun = 999.0
+	await get_tree().create_timer(2.5).timeout
+	await shot.call('grades')
+	zoom_mul = 1.0
+	ui.open_stat(); await shot.call('stat_jobs')
+	ui.open_bag(); await shot.call('bag_mage')
 	print('TEST DONE lv=%d kills=%d' % [G.S.lv, G.S.kills])
 	get_tree().quit()
 
@@ -187,7 +209,7 @@ func _process(dt: float) -> void:
 	Sfx.warm_step(2000)
 	W.perf_add('warm', Time.get_ticks_usec() - tw)
 	var vs = get_viewport_rect().size
-	cam.zoom = Vector2.ONE * (2.5 if vs.x < 600 else 3.2)
+	cam.zoom = Vector2.ONE * (2.5 if vs.x < 600 else 3.2) * zoom_mul
 	var hx = vs.x / 2 / cam.zoom.x; var hy = vs.y / 2 / cam.zoom.y
 	var tx: float = clamp(W.H.x, hx, Data.WW - hx); var ty: float = clamp(W.H.y - 8, hy, Data.WH - hy)
 	var k = 1 - pow(.86, dt * 60)
