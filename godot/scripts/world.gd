@@ -40,8 +40,8 @@ func new_hero() -> Dictionary:
 		chain = null, potCd = 0.0, wait = 0.0, swing = 0.0, spin = 0.0, flash = 0.0, hp = 1.0, moving = false,
 		chase = null, best = 0.0, since = 0.0, pet = null}
 
-func begin(is_new: bool) -> void:
-	G.S = G.fresh() if is_new else G.load_save()
+func begin(job: String, is_new: bool) -> void:
+	G.S = G.fresh(job) if is_new else G.load_save(job)
 	H = new_hero()
 	H.hp = G.stats().hp
 	dead_t = 0
@@ -857,7 +857,7 @@ func pet_step(dt: float) -> void:
 		dmg_mon(t, .2 + G.pet_lv(S.pet) * .07, true)
 
 func reset_all() -> void:
-	G.S = G.fresh()
+	G.S = G.fresh(G.S.job)
 	H.pet = null; H.chain = null; H.rage = 0.0; H.shield = 0.0
 	H.hp = G.stats().hp
 	G.changed.emit()

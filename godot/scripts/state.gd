@@ -2,7 +2,10 @@ extends Node
 ## Autoload "G": the save data (S) and every rule that works on it.
 ## Ported from js/04-data.js, 08-gacha.js, 10-menus.js, 11-salvage.js
 
-const SAVE_PATH := 'user://mvsk4.json'
+## every class is its own character with its own save file, like a separate account
+const OLD_SAVE := 'user://mvsk4.json'
+func save_path(job: String) -> String:
+	return 'user://mvsk4_%s.json' % job
 
 signal changed # menus listen to this to redraw themselves
 
@@ -16,22 +19,14 @@ func _ready() -> void:
 	Painter.font = font
 	S = fresh()
 
-func fresh() -> Dictionary:
+func fresh(job := 'sword') -> Dictionary:
 	return {lv = 1, xp = 0, pts = 0, str = 0, vit = 0, agi = 0, gold = 100, stone = 3, pot = 10,
 		eq = {w = {id = 1, s = 'w', r = 0, lv = 1, plus = 0, af = []}, a = null, r = null},
 		bag = [], uid = 2, kills = 0, boss = 0, q = 0, auto = true, salv = 0, zone = 0, wins = 0, tk = 10,
-		pets = {}, pet = null, pity = 0, dun = {}, sk = {}, slots = [0, 1, 2, 3], job = 'sword'}
+		pets = {}, pet = null, pity = 0, dun = {}, sk = {}, slots = [0, 1, 2, 3], job = job}
 
 func job() -> Dictionary:
 	return Data.JOBS.get(S.get('job', 'sword'), Data.JOBS.sword)
-
-func set_job(k: String) -> void:
-	if not Data.JOBS.has(k) or S.job == k:
-		return
-	S.job = k
-	save()
-	changed.emit()
-	W.toast('%s เปลี่ยนอาชีพเป็น%s' % [Data.JOBS[k].ic, Data.JOBS[k].n], '#ffd23f')
 
 # ---------- save ----------
 var no_save = false # the automatic tests must never overwrite the player's save
@@ -39,15 +34,36 @@ var no_save = false # the automatic tests must never overwrite the player's save
 func save() -> void:
 	if no_save:
 		return
-	var f = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var f = FileAccess.open(save_path(S.job), FileAccess.WRITE)
 	if f:
 		f.store_string(JSON.stringify(S))
 
-func load_raw():
-	if not FileAccess.file_exists(SAVE_PATH):
+## the save from before classes were separate characters becomes the character of its class
+func _migrate() -> void:
+	if no_save or not FileAccess.file_exists(OLD_SAVE):
+		return
+	var v = JSON.parse_string(FileAccess.get_file_as_string(OLD_SAVE))
+	var j = str(v.get('job', 'sword')) if v is Dictionary else 'sword'
+	if not Data.JOBS.has(j):
+		j = 'sword'
+	if v is Dictionary and not FileAccess.file_exists(save_path(j)):
+		v.job = j
+		var f = FileAccess.open(save_path(j), FileAccess.WRITE)
+		if f:
+			f.store_string(JSON.stringify(v))
+			f.close()
+	DirAccess.rename_absolute(OLD_SAVE, OLD_SAVE + '.bak')
+
+func load_raw(job: String):
+	_migrate()
+	if not FileAccess.file_exists(save_path(job)):
 		return null
-	var v = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	var v = JSON.parse_string(FileAccess.get_file_as_string(save_path(job)))
 	return v if v is Dictionary else null
+
+func delete_save(job: String) -> void:
+	if not no_save and FileAccess.file_exists(save_path(job)):
+		DirAccess.remove_absolute(save_path(job))
 
 func _item(it):
 	if it == null:
@@ -57,9 +73,9 @@ func _item(it):
 		af.append([str(a[0]), int(a[1])])
 	return {id = int(it.id), s = str(it.s), r = int(it.r), lv = int(it.lv), plus = int(it.plus), af = af}
 
-func load_save() -> Dictionary:
-	var s = fresh()
-	var raw = load_raw()
+func load_save(job: String) -> Dictionary:
+	var s = fresh(job)
+	var raw = load_raw(job)
 	if raw == null:
 		return s
 	for k in raw:
@@ -84,7 +100,7 @@ func load_save() -> Dictionary:
 	for i in s.slots:
 		slots.append(null if i == null else int(i))
 	s.slots = slots
-	s.job = str(s.job) if Data.JOBS.has(str(s.job)) else 'sword'
+	s.job = job
 	return s
 
 # ---------- numbers ----------

@@ -220,7 +220,7 @@ func _build_footer() -> void:
 	var row = HBoxContainer.new()
 	row.add_theme_constant_override('separation', 5)
 	foot_panel.add_child(row)
-	for k in [['bag', 'กระเป๋า', open_bag], ['stat', 'อาชีพ', open_stat], ['skill', 'สกิล', open_skills], ['map', 'แผนที่', open_map], ['gacha', '🎰 กาชา', open_gacha]]:
+	for k in [['bag', 'กระเป๋า', open_bag], ['stat', 'ตัวละคร', open_stat], ['skill', 'สกิล', open_skills], ['map', 'แผนที่', open_map], ['gacha', '🎰 กาชา', open_gacha]]:
 		var b = btn(k[1], k[2])
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
 		b.add_theme_font_size_override('font_size', 13)
@@ -412,7 +412,7 @@ func hud() -> void:
 	style_btn(auto_btn, Color('#12a150') if S.auto else Color('#5b6b8c'), 22)
 	var p = G.sk_pts()
 	foot.skill.text = 'สกิล (%d)' % p if p > 0 else 'สกิล'
-	foot.stat.text = 'อาชีพ (%d)' % S.pts if S.pts else 'อาชีพ'
+	foot.stat.text = 'ตัวละคร (%d)' % S.pts if S.pts else 'ตัวละคร'
 	foot.bag.text = 'กระเป๋า ▲' if S.bag.any(func(it): return G.is_better(it)) else 'กระเป๋า'
 
 func show_toast(t: String, c: Color) -> void:
@@ -867,16 +867,15 @@ func open_stat() -> void:
 	for k in [['str', '💪 พลัง', 'โจมตี +3'], ['vit', '❤️ กายา', 'ชีวิต +24 ป้องกัน +0.6'], ['agi', '🌪️ ว่องไว', 'คริ +0.8% ความเร็ว +2%']]:
 		var key: String = k[0]
 		item_row('%s %d' % [k[1], S[key]], k[2], [btn('+1', func(): G.add_pt(key, 1), S.pts < 1), btn('+5', func(): G.add_pt(key, 5), S.pts < 5)])
-	para('อาชีพ · เปลี่ยนได้ฟรีทุกเมื่อ อาวุธจะเปลี่ยนตามอาชีพ', 14, INK)
-	for k in Data.JOB_ORDER:
-		var j: Dictionary = Data.JOBS[k]
-		var on: bool = S.job == k
-		var bits = ['โจมตี %d%%' % roundi(j.atk * 100), 'ชีวิต %d%%' % roundi(j.hp * 100)]
-		if j.spd: bits.append('ความเร็ว %+d%%' % j.spd)
-		if j.crit: bits.append('คริ +%d%%' % j.crit)
-		if j.def: bits.append('ป้องกัน +%d' % j.def)
-		item_row('%s %s' % [j.ic, j.n], j.t + '\n' + ' · '.join(bits), [btn('ใช้อยู่' if on else 'เลือก', func(): G.set_job(k), on, '#12a150' if on else null)])
-	btns([btn('แจกแต้มอัตโนมัติ', G.auto_pts, S.pts < 1), btn('เริ่มใหม่ทั้งหมด', _reset, false, '#d6204a')])
+	btns([btn('แจกแต้มอัตโนมัติ', G.auto_pts, S.pts < 1)])
+	btns([btn('🔁 เปลี่ยนตัวละคร', _to_select), btn('ลบตัวละครนี้', _reset, false, '#d6204a')])
+
+## save, stop the world and go back to the character select screen
+func _to_select() -> void:
+	G.save()
+	W.running = false
+	close_sheet()
+	menu()
 
 func _reset() -> void:
 	var now = Time.get_ticks_msec() / 1000.0
@@ -884,7 +883,9 @@ func _reset() -> void:
 		sure = now
 		W.toast('แตะอีกครั้งเพื่อลบตัวละคร', '#ff9a9a')
 		return
+	G.delete_save(G.S.job)
 	W.reset_all()
+	G.save()
 	skill_bar()
 	close_sheet()
 
@@ -1020,18 +1021,44 @@ func menu() -> void:
 		var l = label(s, 14)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card.add_child(l)
-	var raw = G.load_raw()
-	if raw != null:
-		card.add_child(btn('เล่นต่อ Lv %d' % int(raw.get('lv', 1)), func(): _start(false)))
-	card.add_child(btn('สร้างตัวละครใหม่', func(): _start(true)))
+	var h = label('เลือกตัวละคร · แต่ละอาชีพแยกเลเวล ของ สกิลกันคนละตัว', 14, INK)
+	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	card.add_child(h)
+	for k in Data.JOB_ORDER:
+		card.add_child(_job_card(k))
 	var n = label('เกมสมมติ โรงเรียนและสถานที่ทั้งหมดแต่งขึ้น', 11, Color('#778899'))
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	card.add_child(n)
 	modal.visible = true
 
-func _start(is_new: bool) -> void:
+## one class on the select screen: its own character (level, gold) or "create"
+func _job_card(k: String) -> Control:
+	var j: Dictionary = Data.JOBS[k]
+	var raw = G.load_raw(k)
+	var pc = PanelContainer.new()
+	pc.add_theme_stylebox_override('panel', sb(Color('#eef4ff') if raw != null else Color('#f6f7fa'), 12, 8, Color('#c9d8f0'), 1))
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override('separation', 8)
+	var v = VBoxContainer.new()
+	v.size_flags_horizontal = SIZE_EXPAND_FILL
+	v.add_theme_constant_override('separation', 0)
+	v.add_child(label('%s %s' % [j.ic, j.n] + (' · Lv %d' % int(raw.get('lv', 1)) if raw != null else ''), 15))
+	var bits = ['โจมตี %d%%' % roundi(j.atk * 100), 'ชีวิต %d%%' % roundi(j.hp * 100)]
+	if j.spd: bits.append('ความเร็ว %+d%%' % j.spd)
+	if j.crit: bits.append('คริ +%d%%' % j.crit)
+	if j.def: bits.append('ป้องกัน +%d' % j.def)
+	v.add_child(label(j.t + '\n' + ' · '.join(bits), 11, Color('#667788')))
+	row.add_child(v)
+	var b = btn('เล่นต่อ' if raw != null else 'สร้าง', func(): _start(raw == null, k), false, '#12a150' if raw != null else null)
+	b.add_theme_font_size_override('font_size', 13)
+	b.size_flags_vertical = SIZE_SHRINK_CENTER
+	row.add_child(b)
+	pc.add_child(row)
+	return pc
+
+func _start(is_new: bool, job := 'sword') -> void:
 	modal.visible = false
-	W.begin(is_new)
+	W.begin(job, is_new)
 	_last_slots = []
 	skill_bar_if_changed()
 	hud()
