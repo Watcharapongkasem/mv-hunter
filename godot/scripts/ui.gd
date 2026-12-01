@@ -271,7 +271,7 @@ func skill_bar() -> void:
 			b = _round_btn('＋', open_skills)
 		else:
 			var idx: int = i
-			b = _round_btn(Data.SKILLS[idx].ic, func(): W.skill(idx))
+			b = _round_btn(G.sk(idx).ic, func(): W.skill(idx))
 		skill_box.add_child(b)
 		skill_btns.append([i, b])
 
@@ -521,8 +521,10 @@ func _refresh_sheet() -> void:
 
 var _last_slots = []
 func skill_bar_if_changed() -> void:
-	if _last_slots != G.S.slots:
-		_last_slots = G.S.slots.duplicate()
+	var key = G.S.slots.duplicate()
+	key.append(G.S.job) # the icons change with the class
+	if _last_slots != key:
+		_last_slots = key
 		skill_bar()
 
 # ---------- bag ----------
@@ -894,7 +896,7 @@ func open_skills() -> void:
 	h3('สกิล' + G.job().n)
 	para('แต้มสกิล %d (ได้ 1 แต้มต่อเลเวล) · ใส่ได้ 4 ท่า ออโต้ใช้ตามช่อง' % p)
 	for i in Data.SKILLS.size():
-		var k: Dictionary = Data.SKILLS[i]
+		var k: Dictionary = G.sk(i)
 		var open: bool = S.lv >= k.lv
 		var l = G.skl(i)
 		var on: bool = S.slots.has(i)

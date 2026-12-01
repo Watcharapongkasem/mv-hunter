@@ -353,7 +353,7 @@ func gain(x: int) -> void:
 		text(H.x, H.y - 52 * Data.K, 'LEVEL UP!', '#ffe45c', 22)
 		Sfx.play(400, .7, 'triangle', 1300, .12)
 		for si in Data.SKILLS.size():
-			var sk: Dictionary = Data.SKILLS[si]
+			var sk: Dictionary = G.sk(si)
 			if sk.lv != S.lv:
 				continue
 			var free: int = S.slots.find(null)
@@ -382,6 +382,30 @@ func hurt_hero(d: float) -> void:
 		toast('พลังหมด! เสีย 🪙%d กำลังฟื้น' % lost, '#ff9a9a')
 		Sfx.play(200, .8, 'sawtooth', 50, .1)
 
+## damage everything in a straight line from the hero toward t; returns the direction
+func _line_hit(t: Dictionary, near: Array, length: float, width: float, mult: float, stun := 0.0) -> Vector2:
+	var n: float = max(dist(t, H), 1)
+	var ux: float = (t.x - H.x) / n; var uy: float = (t.y - H.y) / n
+	H.face = -1 if ux < 0 else 1
+	for m in near:
+		var dx: float = m.x - H.x; var dy: float = m.y - H.y
+		var a = dx * ux + dy * uy; var b: float = abs(dx * uy - dy * ux)
+		if a > -8 and a < length and b < (width * 1.7 if big(m) else width):
+			if stun > 0 and not big(m):
+				m.stun = stun
+			dmg_mon(m, mult, true)
+	return Vector2(ux, uy)
+
+func _bolt(x: float, y: float) -> void:
+	# lightning from the sky: a jagged line
+	var pts = []
+	var px = x
+	for j in 7:
+		pts.append(Vector2(px, y - 120 + j * 20))
+		px = x + randf_range(-9, 9) if j < 5 else x
+	for j in 6:
+		FX.append({k = 'l', a = pts[j], b = pts[j + 1], t = .3, c = '#c9b8ff'})
+
 func skill(i) -> bool:
 	if i == null or i < 0 or i >= Data.SKILLS.size():
 		return false
@@ -391,69 +415,115 @@ func skill(i) -> bool:
 	var s = G.stats()
 	var l = G.skl(i)
 	var B = G.boost(l)
+	var job: String = S.job
+	var col: String = Data.JCOL[job]
 	var near = M.filter(func(m): return not m.dead)
 	near.sort_custom(func(a, b): return dist(a, H) < dist(b, H))
 	match i:
 		0:
-			H.spin = .4
-			ring(H.x, H.y, 46, '#7ff5ff')
-			for m in near:
-				if dist(m, H) < (60 if big(m) else 46):
-					dmg_mon(m, 1.8 * B, true)
-			Sfx.play(250, .3, 'sawtooth', 800, .06)
+			if job == 'bow':
+				var list = near.filter(func(m): return dist(m, H) < 105).slice(0, 5)
+				if list.is_empty():
+					return false
+				for m in list:
+					shoot(m)
+					dmg_mon(m, 1.7 * B, true)
+				H.swing = .22
+			else:
+				var r = {sword = 46.0, axe = 56.0, mage = 70.0}[job]
+				var mult = {sword = 1.8, axe = 2.0, mage = 1.7}[job]
+				if job == 'mage' and not near.any(func(m): return dist(m, H) < r):
+					return false
+				H.spin = .4 if job != 'mage' else 0.0
+				ring(H.x, H.y, r, col)
+				if job == 'mage':
+					ring(H.x, H.y, r * .6, '#ffffff', .5)
+					burst(H.x, H.y - 6, col, 30, 140)
+				for m in near:
+					if dist(m, H) < r + (14 if big(m) else 0):
+						dmg_mon(m, mult * B, true)
+				Sfx.play(250 if job != 'mage' else 700, .3, 'sawtooth' if job != 'mage' else 'sine', 800 if job != 'mage' else 200, .06)
 		1:
-			if near.is_empty() or dist(near[0], H) > 120:
+			var reach_ = 145.0 if job == 'bow' else 120.0
+			if near.is_empty() or dist(near[0], H) > reach_:
 				return false
 			var t: Dictionary = near[0]
-			var from = Vector2(H.x, H.y)
-			var dv = Vector2(t.x - H.x, t.y - H.y)
-			var n: float = max(dv.length(), 1)
-			var to = nav.free_near(t.x - dv.x / n * 9, t.y - dv.y / n * 9)
-			H.x = to.x; H.y = to.y; H.face = -1 if dv.x < 0 else 1
-			FX.append({k = 'l', a = from + Vector2(0, -14 * Data.K), b = to + Vector2(0, -14 * Data.K), t = .35, c = '#fff27a'})
-			for m in near:
-				if dist(m, t) < 28:
-					m.stun = 0.0 if big(m) else 1.0
-					dmg_mon(m, 2.6 * B, true)
-			shake = .25
-			Sfx.play(900, .2, 'square', 150, .07)
+			match job:
+				'bow':
+					var u = _line_hit(t, near, 150, 16, 2.6 * B, 1.0)
+					FX.append({k = 'l', a = Vector2(H.x, H.y - 7), b = Vector2(H.x + u.x * 150, H.y + u.y * 150 - 7), t = .3, c = col})
+					H.swing = .22
+					Sfx.play(1200, .15, 'square', 300, .06)
+				'mage':
+					_bolt(t.x, t.y - 6)
+					ring(t.x, t.y, 26, col, .4)
+					burst(t.x, t.y - 8, '#e8dcff', 24, 120)
+					for m in near:
+						if dist(m, t) < 26:
+							m.stun = 0.0 if big(m) else 1.0
+							dmg_mon(m, (3.0 if is_same(m, t) else 1.5) * B, true)
+					H.swing = .22
+					shake = .25
+					Sfx.play(1800, .25, 'sawtooth', 100, .08)
+				_:
+					var from = Vector2(H.x, H.y)
+					var dv = Vector2(t.x - H.x, t.y - H.y)
+					var n: float = max(dv.length(), 1)
+					var to = nav.free_near(t.x - dv.x / n * 9, t.y - dv.y / n * 9)
+					H.x = to.x; H.y = to.y; H.face = -1 if dv.x < 0 else 1
+					FX.append({k = 'l', a = from + Vector2(0, -14 * Data.K), b = to + Vector2(0, -14 * Data.K), t = .35, c = '#fff27a' if job == 'sword' else '#ffb03b'})
+					var area = 28.0 if job == 'sword' else 40.0
+					if job == 'axe':
+						ring(t.x, t.y, area, col, .45)
+						burst(t.x, t.y, '#c9a27a', 20, 110)
+					for m in near:
+						if dist(m, t) < area:
+							m.stun = 0.0 if big(m) else 1.0
+							dmg_mon(m, (2.6 if job == 'sword' else 2.8) * B, true)
+					shake = .25 if job == 'sword' else .4
+					Sfx.play(900 if job == 'sword' else 160, .2, 'square', 150, .07)
 		2:
-			var list = near.filter(func(m): return dist(m, H) < 105)
+			var r = 105.0
+			var list = near.filter(func(m): return dist(m, H) < r)
 			if list.is_empty():
 				return false
+			var style = {sword = 'sword', axe = 'rock', bow = 'arrow', mage = 'meteor'}[job]
+			var mult = 4.0 if job == 'mage' else 3.8
 			for j in list.size():
 				var m: Dictionary = list[j]
-				FX.append({k = 'sword', x = m.x, y = m.y, t = .5 + j * .03})
-				dmg_mon(m, (5.0 if big(m) else 3.8) * B, true)
-			ring(H.x, H.y, 105, '#c79bff', .6)
+				if style != 'rock':
+					FX.append({k = 'sword', style = style, x = m.x, y = m.y, t = .5 + j * .03})
+				else:
+					burst(m.x, m.y, '#a07850', 8, 90)
+				dmg_mon(m, (mult * 1.3 if big(m) else mult) * B, true)
+			if style == 'rock':
+				for j in 8:
+					var a = j * TAU / 8
+					FX.append({k = 'l', a = Vector2(H.x, H.y), b = Vector2(H.x + cos(a) * r, H.y + sin(a) * r * .72), t = .45, c = '#c9864a'})
+			ring(H.x, H.y, r, col, .6)
 			shake = .5
-			Sfx.play(1200, .8, 'sawtooth', 80, .1)
+			Sfx.play(1200 if job != 'axe' else 90, .8, 'sawtooth', 80, .1)
 		3:
-			if near.is_empty() or dist(near[0], H) > 120:
+			if near.is_empty() or dist(near[0], H) > (135.0 if job == 'bow' or job == 'mage' else 120.0):
 				return false
-			var t: Dictionary = near[0]
-			var n: float = max(dist(t, H), 1)
-			var ux: float = (t.x - H.x) / n; var uy: float = (t.y - H.y) / n
-			H.face = -1 if ux < 0 else 1
+			var u = _line_hit(near[0], near, 140, 20, {sword = 3.2, axe = 3.4, bow = 3.2, mage = 3.4}[job] * B)
 			H.swing = .22
-			for m in near:
-				var dx: float = m.x - H.x; var dy: float = m.y - H.y
-				var a = dx * ux + dy * uy; var b: float = abs(dx * uy - dy * ux)
-				if a > -8 and a < 140 and b < (34 if big(m) else 20):
-					dmg_mon(m, 3.2 * B, true)
-			FX.append({k = 'wave', x = H.x, y = H.y - 6, ux = ux, uy = uy, t = .4})
+			FX.append({k = 'wave', job = job, x = H.x, y = H.y - 6, ux = u.x, uy = u.y, t = .4})
 			shake = .3
 			Sfx.play(180, .45, 'sawtooth', 700, .09)
 		4:
-			var list = near.filter(func(m): return dist(m, H) < 70)
+			var r = 90.0 if job == 'mage' else 70.0
+			var list = near.filter(func(m): return dist(m, H) < r)
 			if list.is_empty():
 				return false
-			ring(H.x, H.y, 70, '#bff4ff', .6)
-			burst(H.x, H.y - 6, '#e8fcff', 50, 160)
+			ring(H.x, H.y, r, '#bff4ff', .6)
+			burst(H.x, H.y - 6, '#e8fcff', 50 if job != 'mage' else 80, 160 if job != 'mage' else 200)
 			for m in list:
 				if not big(m):
 					m.stun = 2 + l * .15
 					m.ice = m.stun
+				if job == 'bow':
+					shoot(m)
 				dmg_mon(m, 1.6 * B, true)
 			Sfx.play(1500, .5, 'sine', 300, .1)
 		5:
@@ -464,21 +534,23 @@ func skill(i) -> bool:
 			var v = int(round(s.hp * (.18 + l * .02)))
 			H.hp = min(s.hp, H.hp + v)
 			text(H.x, H.y - 24, '+%d' % v, '#7dff9a', 16)
-			ring(H.x, H.y, 30, '#8ff4ff', .6)
+			ring(H.x, H.y, 30, {sword = '#8ff4ff', axe = '#d9d9d9', bow = '#b6ff6a', mage = '#c79bff'}[job], .6)
 			Sfx.play(350, .6, 'sine', 900, .1)
 		6:
-			if near.is_empty() or dist(near[0], H) > 90:
+			if near.is_empty() or dist(near[0], H) > (130.0 if job == 'bow' or job == 'mage' else 90.0):
 				return false
 			H.rage = 9.0
 			H.rageAtk = .35 + l * .05
-			ring(H.x, H.y, 55, '#ff5a3d', .6)
-			burst(H.x, H.y - 8, '#ff7a3d', 40, 150)
+			ring(H.x, H.y, 55, {sword = '#ff5a3d', axe = '#ff3b1f', bow = '#ffe45c', mage = '#ff7ae0'}[job], .6)
+			burst(H.x, H.y - 8, {sword = '#ff7a3d', axe = '#ff5a2a', bow = '#fff27a', mage = '#e9a0ff'}[job], 40, 150)
 			shake = .4
 			Sfx.play(120, .6, 'sawtooth', 420, .12)
 		7:
-			if near.is_empty() or dist(near[0], H) > 110:
+			if near.is_empty() or dist(near[0], H) > (140.0 if job == 'bow' or job == 'mage' else 110.0):
 				return false
-			H.chain = {n = 8, t = 0.0, m = 1.7 * B}
+			var n = {sword = 8, axe = 6, bow = 10, mage = 8}[job]
+			var mult = {sword = 1.7, axe = 2.2, bow = 1.4, mage = 1.6}[job]
+			H.chain = {n = n, t = 0.0, m = mult * B, last = null}
 			Sfx.play(600, .3, 'square', 1200, .07)
 	H.cd[i] = k.cd * (1 - .02 * (l - 1))
 	return true
@@ -492,22 +564,37 @@ func skill_effects(dt: float) -> void:
 	c.t -= dt
 	if c.t > 0:
 		return
-	var list = M.filter(func(m): return not m.dead and dist(m, H) < 120)
+	var job: String = S.job
+	var list = M.filter(func(m): return not m.dead and dist(m, H) < (150 if job == 'bow' or job == 'mage' else 120))
 	if list.is_empty():
 		H.chain = null
 		return
 	var m: Dictionary = list[c.n % list.size()]
-	var from = Vector2(H.x, H.y)
-	var to = nav.free_near(m.x + (10 if c.n % 2 else -10), m.y + 2)
-	H.x = to.x; H.y = to.y
 	H.face = -1 if m.x < H.x else 1
 	H.swing = .12
-	H.erase('path')
-	FX.append({k = 'l', a = from + Vector2(0, -7), b = to + Vector2(0, -7), t = .3, c = '#b98cff'})
+	if job == 'bow':
+		shoot(m)
+		c.t = .09
+	elif job == 'mage':
+		# lightning hops from the hero (or the last target) to the next
+		var from = Vector2(H.x, H.y - 7) if c.last == null else Vector2(c.last.x, c.last.y - 6)
+		FX.append({k = 'l', a = from, b = Vector2(m.x, m.y - 6), t = .25, c = '#c9b8ff'})
+		burst(m.x, m.y - 6, '#e8dcff', 6, 70)
+		c.last = m
+		c.t = .12
+		Sfx.play(1400 + c.n * 60, .07, 'sawtooth', 300, .04)
+	else:
+		var from = Vector2(H.x, H.y)
+		var to = nav.free_near(m.x + (10 if c.n % 2 else -10), m.y + 2)
+		H.x = to.x; H.y = to.y
+		H.erase('path')
+		FX.append({k = 'l', a = from + Vector2(0, -7), b = to + Vector2(0, -7), t = .3, c = '#b98cff' if job == 'sword' else '#ffb03b'})
+		if job == 'axe':
+			ring(m.x, m.y, 22, '#ffb03b', .3)
+		Sfx.play(500 + c.n * 80, .08, 'square', 200, .05)
+		c.t = .11 if job == 'sword' else .15
 	dmg_mon(m, c.m, true)
-	Sfx.play(500 + c.n * 80, .08, 'square', 200, .05)
 	c.n -= 1
-	c.t = .11
 	if c.n <= 0:
 		H.chain = null
 
@@ -519,7 +606,7 @@ func auto_skills(t) -> void:
 	for i in S.slots:
 		if i == null or H.chain != null:
 			continue
-		if d < Data.SKILL_RANGE[i]:
+		if d < G.sk_range(i):
 			skill(i)
 
 func drink() -> void:

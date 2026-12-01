@@ -92,14 +92,45 @@ func _glow() -> void:
 				var q: float = (1 - f.t / .4) * 140
 				var x: float = f.x + f.ux * q; var y: float = f.y + f.uy * q
 				var a = atan2(f.uy, f.ux)
-				p.glow(x, y, 30, '#ff7a1f', .9)
-				p.arc(x - f.ux * 12, y - f.uy * 12, 20, a - 1.2, a + 1.2, '#ffd27a', 5)
-				p.line([[f.x, f.y], [x, y]], '#ff5a1f66', 9 * f.t * 2)
+				var job: String = f.get('job', 'sword')
+				match job:
+					'axe': # a spinning flaming axe
+						p.glow(x, y, 26, '#ff7a1f', .9)
+						p.save(); p.translate(x, y); p.rotate(W.T * 30); p.scale(.6, .6)
+						p.line([[-12, 0], [12, 0]], '#6b3f1f', 3)
+						p.tri([[8, -1], [5, -12], [16, -10], [14, -1]], '#ffd27a')
+						p.restore()
+						p.line([[f.x, f.y], [x, y]], '#ff7a1f55', 7 * f.t * 2)
+					'bow': # a big burning arrow
+						p.glow(x, y, 22, '#ff7a1f', .9)
+						p.line([[x - f.ux * 26, y - f.uy * 26], [x, y]], '#ffe9b0', 2.5)
+						p.tri([[x + f.ux * 8, y + f.uy * 8], [x - f.uy * 4, y + f.ux * 4], [x + f.uy * 4, y - f.ux * 4]], '#ffffff')
+						p.line([[f.x, f.y], [x, y]], '#ff5a1f66', 6 * f.t * 2)
+					'mage': # a solid beam of fire
+						p.line([[f.x, f.y], [x, y]], '#ff5a1fcc', 16 * f.t * 2.5)
+						p.line([[f.x, f.y], [x, y]], '#ffe9b0', 4 * f.t * 2.5)
+						p.glow(x, y, 34, '#ff7a1f', 1)
+					_:
+						p.glow(x, y, 30, '#ff7a1f', .9)
+						p.arc(x - f.ux * 12, y - f.uy * 12, 20, a - 1.2, a + 1.2, '#ffd27a', 5)
+						p.line([[f.x, f.y], [x, y]], '#ff5a1f66', 9 * f.t * 2)
 			'sword':
 				if f.t < .5:
 					var y: float = f.y - 8 - max(0, f.t - .25) * 240
-					p.glow(f.x, y, 14, '#c79bff', .9)
-					p.tri([[f.x - 1.5, y - 22], [f.x + 1.5, y - 22], [f.x + 1.5, y], [f.x, y + 4], [f.x - 1.5, y]], '#e9fbff')
+					match f.get('style', 'sword'):
+						'arrow':
+							p.glow(f.x, y, 10, '#b6ff6a', .8)
+							p.line([[f.x, y - 20], [f.x, y]], '#fff3c4', 1.4)
+							p.tri([[f.x - 2.2, y - 1], [f.x + 2.2, y - 1], [f.x, y + 5]], '#ffffff')
+							p.tri([[f.x, y - 20], [f.x - 3, y - 24], [f.x, y - 16]], '#b6ff6a'); p.tri([[f.x, y - 20], [f.x + 3, y - 24], [f.x, y - 16]], '#b6ff6a')
+						'meteor':
+							var x2 = f.x + max(0, f.t - .25) * 120
+							p.glow(x2, y, 22, '#ff7a1f', 1)
+							p.line([[x2 + 14, y - 22], [x2, y]], '#ffb03b88', 8)
+							p.oval(x2, y, 5, 5, '#ffe9b0')
+						_:
+							p.glow(f.x, y, 14, '#c79bff', .9)
+							p.tri([[f.x - 1.5, y - 22], [f.x + 1.5, y - 22], [f.x + 1.5, y], [f.x, y + 4], [f.x - 1.5, y]], '#e9fbff')
 			'p':
 				var a0: float = min(1, f.t * 2.5)
 				p.glow(f.x, f.y, 3.2 * f.s, f.c, a0 * .7)

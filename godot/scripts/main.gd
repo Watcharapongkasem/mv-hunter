@@ -25,6 +25,7 @@ func _ready() -> void:
 	actors = Node2D.new()
 	actors.y_sort_enabled = true
 	add_child(actors)
+	_make_xray()
 	glow = _fx('glow')
 	texts = _fx('text')
 	hero = _actor('hero')
@@ -168,6 +169,34 @@ func _self_test() -> void:
 			m.wait = 999.0; m.stun = 999.0
 	await get_tree().create_timer(2.5).timeout
 	await shot.call('grades')
+	# every class's skills, cast on the stunned monsters above
+	for k in Data.JOB_ORDER:
+		G.S.job = k
+		for i in 8:
+			W.H.cd[i] = 0.0
+		for i in [0, 2, 3, 1]:
+			W.skill(i)
+		await get_tree().create_timer(.2).timeout
+		await shot.call('skills_' + k)
+	# hero and a monster standing behind a building: the wall should go see-through around them
+	G.S.job = 'sword'
+	var spot = null
+	for j in range(40, 80):
+		for i in range(60, 180):
+			var x = i * 8.0; var y = j * 8.0
+			if not W.nav.solid_at(x, y) and W.nav.solid_at(x, y + 12) and W.nav.solid_at(x + 40, y + 12) and not W.nav.solid_at(x + 40, y):
+				spot = Vector2(x, y)
+				break
+		if spot != null:
+			break
+	if spot != null:
+		W.clear_monsters()
+		W.H.x = spot.x; W.H.y = spot.y
+		var mm = W.spawn('knight', 20, Vector2(spot.x + 40, spot.y))
+		mm.wait = 999.0; mm.stun = 999.0
+		zoom_mul = 2.4
+		await get_tree().create_timer(1.2).timeout
+		await shot.call('xray')
 	zoom_mul = 1.0
 	ui.open_stat(); await shot.call('stat_jobs')
 	ui.open_bag(); await shot.call('bag_mage')
@@ -191,6 +220,91 @@ func _actor(kind: String, m := {}) -> Node2D:
 func _on_spawn(m: Dictionary) -> void:
 	_actor('mon', m)
 
+# ---------- see-through walls ----------
+## Every building is drawn a second time, OVER the characters. That copy is invisible except in
+## soft oval "windows" around the characters standing behind that building, where it is
+## half transparent: the wall covers them, but you can still see them through it.
+var xray: Array = [] # [node, building]
+const XRAY_MAX = 16
+const XRAY_SHADER = """
+shader_type canvas_item;
+uniform vec4 holes[16]; // centre x, y, radius x, y in world pixels
+uniform int count = 0;
+uniform float strength = 0.6;
+varying vec2 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy; }
+void fragment() {
+	float a = 0.0;
+	for (int i = 0; i < 16; i++) {
+		if (i >= count) { break; }
+		vec2 d = (wpos - holes[i].xy) / holes[i].zw;
+		a = max(a, 1.0 - smoothstep(0.7, 1.0, length(d)));
+	}
+	if (a <= 0.001) { discard; }
+	COLOR.a *= a * strength;
+}
+"""
+
+func _make_xray() -> void:
+	var sh = Shader.new()
+	sh.code = XRAY_SHADER
+	for o in world_map._sorted():
+		if o.h <= 0:
+			continue
+		var n = WorldMap.new()
+		n.only = o
+		var mat = ShaderMaterial.new()
+		mat.shader = sh
+		n.material = mat
+		n.visible = false
+		add_child(n)
+		xray.append([n, o])
+
+## is (x, y) hidden behind building o? (same test as Nav.behind, for one building)
+static func _covers(o, x: float, y: float) -> bool:
+	if Nav.in_foot(o, x, y):
+		return false
+	var z = 4.0
+	while z <= o.h + 4:
+		if Nav.in_foot(o, x, y - 8 + z):
+			return true
+		z += 5
+	return false
+
+func _update_xray() -> void:
+	var holes = {}
+	if W.dun == null:
+		for a in actors.get_children():
+			if not a.visible or a.kind == 'pet' or a.fly:
+				continue
+			var o = a._src()
+			if o.is_empty() or (a.kind == 'mon' and o.dead) or not a._is_behind(o.x, o.y):
+				continue
+			var h: float
+			if a.kind == 'hero':
+				h = 52.0 * Data.K
+			elif o.type == 'boss':
+				h = 112.0 * Data.K
+			else:
+				h = Data.MT[o.type].h * (2.2 if o.warden else 1.45 if o.elite else 1.0) * (1 + o.get('g', 0) * .05) * Data.K
+			var hole = Vector4(o.x, o.y - h * .45, max(10.0, h * .6), h * .68 + 4)
+			for i in xray.size():
+				if _covers(xray[i][1], o.x, o.y):
+					if not holes.has(i):
+						holes[i] = []
+					if holes[i].size() < XRAY_MAX:
+						holes[i].append(hole)
+	for i in xray.size():
+		var n: Node2D = xray[i][0]
+		var list: Array = holes.get(i, [])
+		n.visible = not list.is_empty()
+		if n.visible:
+			var pad = list.duplicate()
+			while pad.size() < XRAY_MAX:
+				pad.append(Vector4.ZERO)
+			n.material.set_shader_parameter('holes', pad)
+			n.material.set_shader_parameter('count', list.size())
+
 func _on_map() -> void:
 	if W.dun != null:
 		world_map.show_floor(Data.DUN[W.dun.i].theme, W.walls, W.props)
@@ -208,6 +322,7 @@ func _process(dt: float) -> void:
 	Art.warm_step(3000)
 	Sfx.warm_step(2000)
 	W.perf_add('warm', Time.get_ticks_usec() - tw)
+	_update_xray()
 	var vs = get_viewport_rect().size
 	cam.zoom = Vector2.ONE * (2.5 if vs.x < 600 else 3.2) * zoom_mul
 	var hx = vs.x / 2 / cam.zoom.x; var hy = vs.y / 2 / cam.zoom.y

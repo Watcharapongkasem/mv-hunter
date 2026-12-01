@@ -98,15 +98,15 @@ func _draw() -> void:
 	p.end()
 	W.perf_add('draw_' + kind, Time.get_ticks_usec() - t0)
 
-## hit flash = brighter, behind a building or knocked out = see-through
+## hit flash = brighter, knocked out = see-through.
+## Standing behind a building is handled by the see-through walls in main.gd.
 func _tint() -> void:
 	var a = 1.0
 	var flash = false
 	if kind == 'hero':
-		a = .7 if W.dead_t > 0 else .6 if _is_behind(W.H.x, W.H.y) else 1.0
+		a = .7 if W.dead_t > 0 else 1.0
 		flash = W.H.flash > 0
 	elif kind == 'mon':
-		a = .55 if not fly and _is_behind(m.x, m.y) else 1.0
 		flash = m.flash > 0
 	var k = 2.4 if flash else 1.0
 	modulate = Color(k, k, k, a)

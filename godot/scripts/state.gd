@@ -210,7 +210,44 @@ func sk_pts() -> int:
 		used += S.sk[k] - 1
 	return S.lv - 1 - used
 
+## skill i of the current class: {ic, n, cd, lv}
+func sk(i: int) -> Dictionary:
+	var b: Dictionary = Data.SKILLS[i].duplicate()
+	var j: Array = Data.JSKILL[S.get('job', 'sword')][i]
+	b.ic = j[0]; b.n = j[1]
+	return b
+
+## distance at which auto-play casts skill i
+func sk_range(i: int) -> float:
+	var r: float = Data.SKILL_RANGE[i]
+	match [S.get('job', 'sword'), i]:
+		['axe', 0]: r = 54
+		['bow', 0]: r = 100
+		['bow', 1]: r = 140
+		['bow', 3], ['mage', 3]: r = 130
+		['mage', 0]: r = 68
+		['mage', 1]: r = 120
+		['bow', 4], ['mage', 4]: r = 85
+	return r
+
 func skill_desc(i: int, l: int) -> String:
+	match [S.get('job', 'sword'), i]:
+		['axe', 0]: return 'หมุนขวานรอบตัว (วงกว้าง) ดาเมจ %d%%' % pct(2.0, l)
+		['axe', 1]: return 'กระโดดทุบใส่เป้า ดาเมจ %d%% รอบจุดตก ชะงัก' % pct(2.8, l)
+		['axe', 2]: return 'ทุบพื้นแยก ทุกตัวในวงกว้าง %d%%' % pct(3.8, l)
+		['axe', 3]: return 'ขว้างขวานไฟทะลุแนวตรง %d%%' % pct(3.4, l)
+		['axe', 7]: return 'วาร์ปทุบ 6 ครั้ง ครั้งละ %d%%' % pct(2.2, l)
+		['bow', 0]: return 'ยิงพร้อมกัน 5 ดอก ดอกละ %d%%' % pct(1.7, l)
+		['bow', 1]: return 'ธนูทะลุทุกตัวในแนวตรง %d%% ชะงัก' % pct(2.6, l)
+		['bow', 2]: return 'ฝนธนูตกใส่ทุกตัวในวงกว้าง %d%%' % pct(3.8, l)
+		['bow', 3]: return 'ธนูเพลิงทะลุแนวตรง %d%%' % pct(3.2, l)
+		['bow', 7]: return 'ยิงรัว 10 ดอกไม่ต้องขยับ ดอกละ %d%%' % pct(1.4, l)
+		['mage', 0]: return 'ระเบิดเวทรอบตัว (วงกว้าง) ดาเมจ %d%%' % pct(1.7, l)
+		['mage', 1]: return 'สายฟ้าฟาดเป้า %d%% ช็อตรอบข้าง ชะงัก' % pct(3.0, l)
+		['mage', 2]: return 'อุกกาบาตตกใส่ทุกตัวในวงกว้าง %d%%' % pct(4.0, l)
+		['mage', 3]: return 'ลำแสงเพลิงทะลุแนวตรง %d%%' % pct(3.4, l)
+		['mage', 4]: return 'พายุหิมะแช่แข็งวงกว้าง %.1f วิ ดาเมจ %d%%' % [2 + l * .15, pct(1.6, l)]
+		['mage', 7]: return 'สายฟ้ากระโดด 8 ทอดไม่ต้องขยับ ทอดละ %d%%' % pct(1.6, l)
 	match i:
 		0: return 'ฟันรอบตัว ดาเมจ %d%%' % pct(1.8, l)
 		1: return 'พุ่งใส่เป้า ดาเมจ %d%% ชะงัก' % pct(2.6, l)
@@ -219,7 +256,8 @@ func skill_desc(i: int, l: int) -> String:
 		4: return 'แช่แข็ง %.1f วิ ดาเมจ %d%% (บอสไม่ติดแข็ง)' % [2 + l * .15, pct(1.6, l)]
 		5: return 'ฟื้นเลือด %d%% และลดดาเมจ 60%% นาน 6 วิ' % (18 + l * 2)
 		6: return 'โจมตี +%d%% ตีเร็วขึ้น นาน 9 วิ' % (35 + l * 5)
-		_: return 'วาร์ปฟัน 8 ครั้ง ครั้งละ %d%%' % pct(1.7, l)
+		7: return 'วาร์ปฟัน 8 ครั้ง ครั้งละ %d%%' % pct(1.7, l)
+	return ''
 
 func up_skill(i: int) -> void:
 	if sk_pts() < 1 or skl(i) >= Data.SKMAX or S.lv < Data.SKILLS[i].lv:

@@ -30,9 +30,14 @@ func show_floor(theme: String, w: Array, pr: Array) -> void:
 	props = pr
 	queue_redraw()
 
+## set for a copy of ONE building drawn over the characters (see "xray" in main.gd)
+var only = {}
+
 func _draw() -> void:
 	p.begin(self)
-	if indoor:
+	if not only.is_empty():
+		building(only)
+	elif indoor:
 		_draw_inside()
 	else:
 		_draw_base()
@@ -173,9 +178,7 @@ func _draw_base() -> void:
 		tree(1050 + (i * 83 % 470), 18 + i % 4 * 14 + max(0, i * 83 % 470 - 200) * .35, 11 + i % 3 * 2)
 	for i in 18:
 		tree(660 + i * 30, 565 - i * 5 - (i % 2) * 3, 6)
-	var list = Data.places().duplicate()
-	list.sort_custom(func(a, b): return (-999.0 if a.type == 'field' else a.y) < (-999.0 if b.type == 'field' else b.y))
-	for o in list:
+	for o in _sorted():
 		building(o)
 	for g in Data.GATES:
 		var x: float = g[1]; var y: float = g[2]
@@ -184,6 +187,12 @@ func _draw_base() -> void:
 		p.text('ประตู %d' % g[0], x, y + 13, 13, '#fff')
 	for r in [['ถนนเนตรแก้ว', 900, 528, -.16], ['ถนนหูกวาง', 420, 66, -.165], ['ถนนพิกุล', 100, 474, -.17]]:
 		p.save(); p.translate(r[1], r[2]); p.rotate(r[3]); p.text(r[0], 0, 0, 14, '#fff'); p.restore()
+
+## buildings back to front
+func _sorted() -> Array:
+	var list = Data.places().duplicate()
+	list.sort_custom(func(a, b): return (-999.0 if a.type == 'field' else a.y) < (-999.0 if b.type == 'field' else b.y))
+	return list
 
 # ---------- inside a building ----------
 func _draw_inside() -> void:
