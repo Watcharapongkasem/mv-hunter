@@ -137,7 +137,13 @@ func _self_test() -> void:
 	await shot.call('forge')
 	ui.open_stat(); await shot.call('stat')
 	ui.open_skills(); await shot.call('skilltab')
-	ui.open_map(); await shot.call('map')
+	ui.open_map()
+	await get_tree().process_frame
+	for c in ui.sheet_body.get_children():
+		if c is MiniMap:
+			c.sel = ['dun', 0]
+			c.picked.emit('dun', 0)
+	await shot.call('map')
 	ui.open_gacha(); ui._pull(10)
 	await get_tree().create_timer(1.6).timeout
 	await shot.call('gacha')
@@ -150,6 +156,8 @@ func _self_test() -> void:
 	W.enter(0)
 	await get_tree().create_timer(5).timeout
 	await shot.call('dungeon')
+	ui.open_map(); await get_tree().process_frame; await shot.call('map_dungeon')
+	ui.close_sheet()
 	W.travel(1)
 	await get_tree().create_timer(4).timeout
 	await shot.call('zone_d')

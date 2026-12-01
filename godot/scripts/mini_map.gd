@@ -1,0 +1,183 @@
+class_name MiniMap
+extends Control
+## The picture map in the map menu: the whole school (the same drawing as the game world, shrunk)
+## with the zones, the buildings you can enter, the monsters and a "you are here" marker.
+## With indoor = true it shows the floor of the building the hero is in instead.
+## Tapping a zone or a building on the school map emits picked(kind, i): kind is 'zone' or 'dun'.
+
+signal picked(kind: String, i: int)
+
+var indoor = false
+var sel = null # [kind, i] chosen by tapping
+var view := Rect2(300, 70, 1220, 540) # the school grounds; the roads and trees around them are left out
+var map: WorldMap
+var p = Painter.new()
+
+func _init(is_floor := false) -> void:
+	indoor = is_floor
+	clip_contents = true
+	mouse_filter = MOUSE_FILTER_STOP if not indoor else MOUSE_FILTER_IGNORE
+	if indoor:
+		view = Data.IN_RECT.grow(6)
+	else:
+		# the school drawing itself; drawn behind this control so the markers go on top
+		map = WorldMap.new()
+		map.show_behind_parent = true
+		add_child(map)
+		map.show_outdoors()
+	resized.connect(_fit)
+
+func k() -> float:
+	return size.x / view.size.x
+
+func _fit() -> void:
+	# keep the map's shape: the height follows the width
+	var h: float = round(size.x * view.size.y / view.size.x)
+	if absf(custom_minimum_size.y - h) > .5:
+		custom_minimum_size.y = h
+	if map != null:
+		map.scale = Vector2(k(), k())
+		map.position = -view.position * k()
+
+func _process(_dt: float) -> void:
+	if is_visible_in_tree():
+		queue_redraw()
+
+## where a building you can enter is marked (two of them share อาคาร 7)
+func dun_spot(i: int) -> Vector2:
+	var d: Dictionary = Data.DUN[i]
+	for o in Data.places():
+		if o.id == d.b:
+			var x: float = o.x
+			if d.b == 7:
+				x += -26 if d.floors < 999 else 26
+			return Vector2(x, o.y - o.h * .5 - 6)
+	return Vector2.ZERO
+
+static func short_name(n: String) -> String:
+	return n.replace('อาคาร ', 'อ.').replace('หอสมุดเนตรแก้ว', 'หอสมุด').replace('หอคอยแก้วไร้สิ้นสุด', 'หอคอย')
+
+const BOSS_SPOT := Vector2(620, 345)
+
+func _gui_input(e: InputEvent) -> void:
+	var down = (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or (e is InputEventScreenTouch and e.pressed)
+	if not down or indoor:
+		return
+	var w: Vector2 = e.position / k() + view.position
+	var r: float = 16 / k() # how close a tap must be to a marker, in world units
+	var best = null
+	var bd = r
+	for i in Data.DUN.size():
+		var dd = w.distance_to(dun_spot(i))
+		if dd < bd:
+			bd = dd; best = ['dun', i]
+	if best == null and w.distance_to(BOSS_SPOT) < r:
+		best = ['zone', 2]
+	if best == null:
+		for i in 2:
+			var z: Array = Data.ZONES[i].rect
+			if Rect2(z[0], z[1], z[2] - z[0], z[3] - z[1]).grow(10).has_point(w):
+				best = ['zone', i]
+	if best != null:
+		sel = best
+		picked.emit(best[0], best[1])
+		accept_event()
+
+func _draw() -> void:
+	p.begin(self)
+	var s := k()
+	p.save()
+	p.scale(s, s)
+	p.translate(-view.position.x, -view.position.y)
+	if indoor:
+		_draw_floor(s)
+	else:
+		_draw_school(s)
+	p.restore()
+	p.end()
+	# frame
+	draw_rect(Rect2(Vector2.ZERO, size), Color('#17335c'), false, 2.0)
+
+## a ring that grows and fades, to make the hero easy to find
+func _pulse(x: float, y: float, s: float, c: String) -> void:
+	var t = fmod(W.T * 1.2, 1.0)
+	p.ellipse_line(x, y, (6 + t * 14) / s, (6 + t * 14) / s, Painter.col(c).lerp(Color(1, 1, 1, 0), t), 2 / s)
+	p.oval(x, y, 6 / s, 6 / s, '#ffffff')
+	p.oval(x, y, 4.2 / s, 4.2 / s, c)
+
+func _draw_school(s: float) -> void:
+	var S: Dictionary = G.S
+	var ts := 11.0 / s # text size that stays the same on screen
+	# zones
+	for i in 2:
+		var z: Dictionary = Data.ZONES[i]
+		var r: Array = z.rect
+		var lock: bool = S.lv < z.need
+		var here: bool = W.dun == null and W.zone == i
+		var c = '#8a94a6' if lock else '#2fb36a' if i == 0 else '#e0861a'
+		var on: bool = sel != null and sel[0] == 'zone' and sel[1] == i
+		var fill = Painter.col(c)
+		fill.a = .28 if on else .14 if here else .08
+		p.rect(r[0], r[1], r[2] - r[0], r[3] - r[1], fill)
+		var pts = [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]], [r[0], r[1]]]
+		p.line(pts, c, (3.0 if on or here else 1.6) / s)
+		var name = z.n.split(' · ')[0] + (' 🔒' if lock else '')
+		p.text(name, (r[0] + r[2]) / 2, r[1] + ts * 1.1, ts, c, '#ffffff', 2.5)
+		p.text(z.lv, (r[0] + r[2]) / 2, r[1] + ts * 2.2, ts * .85, '#17335c', '#ffffff', 2.5)
+	# monsters on the grounds
+	if W.dun == null:
+		for m in W.M:
+			if m.dead:
+				continue
+			if m.type == 'boss':
+				p.oval(m.x, m.y, 5 / s, 5 / s, '#ff3b6b')
+			else:
+				p.oval(m.x, m.y, (2.6 if m.elite else 1.8) / s, (2.6 if m.elite else 1.8) / s, '#ffc21a' if m.elite else '#e0304a')
+	# the boss nest
+	var bl: bool = S.lv < Data.ZONES[2].need
+	var bon: bool = sel != null and sel[0] == 'zone' and sel[1] == 2
+	_marker(BOSS_SPOT, '👑', 'รังบอส', bl, bon, W.dun == null and W.zone == 2, '#d6204a', s)
+	# buildings you can enter
+	for i in Data.DUN.size():
+		var d: Dictionary = Data.DUN[i]
+		var o: bool = G.unlocked_dun(i)
+		var done: bool = int(S.dun.get(str(i), 0)) >= d.floors
+		var on: bool = sel != null and sel[0] == 'dun' and sel[1] == i
+		_marker(dun_spot(i), '✅' if done else '🏫', short_name(d.n), not o, on, W.dun != null and W.dun.i == i, Data.SETS[d.theme].c, s)
+	# you are here
+	if W.dun == null:
+		_pulse(W.H.x, W.H.y, s, '#1766c4')
+		p.text('คุณ', W.H.x, W.H.y - 9 / s, ts, '#1766c4', '#ffffff', 2.5)
+	else:
+		var q = dun_spot(W.dun.i)
+		_pulse(q.x, q.y + 16 / s, s, '#1766c4')
+
+func _marker(q: Vector2, ic: String, name: String, lock: bool, on: bool, here: bool, c: String, s: float) -> void:
+	var r := 11.0 / s
+	if on or here:
+		p.oval(q.x, q.y, r * 1.45, r * 1.45, '#1766c4' if here else '#f08a00')
+	p.oval(q.x, q.y, r, r, '#ffffff')
+	p.ellipse_line(q.x, q.y, r, r, '#8a94a6' if lock else c, 2 / s)
+	p.text('🔒' if lock else ic, q.x, q.y + 4.5 / s, 12 / s, '#17335c')
+	p.text(name, q.x, q.y + r + 10 / s, 10 / s, '#8a94a6' if lock else '#17335c', '#ffffff', 2.5)
+
+func _draw_floor(s: float) -> void:
+	var R: Rect2 = Data.IN_RECT
+	var th: Array = Data.THEME[Data.DUN[W.dun.i].theme] if W.dun != null else Data.THEME.office
+	p.rect(view.position.x, view.position.y, view.size.x, view.size.y, '#0b1030')
+	p.rect(R.position.x, R.position.y, R.size.x, R.size.y, th[0])
+	for r in W.walls:
+		p.rect(r[0], r[1], r[2], r[3], th[2])
+	for r in W.props:
+		p.rect(r[0], r[1] - 5, r[2], r[3] + 5, th[3])
+	if W.dun == null:
+		return
+	var st: Vector2 = W.dun.stairs
+	p.oval(st.x, st.y, 9 / s, 9 / s, '#7dff9a' if W.dun.clear else '#ffffff55')
+	p.text('🪜', st.x, st.y + 4 / s, 11 / s, '#17335c')
+	for m in W.M:
+		if m.dead:
+			continue
+		var big: bool = m.warden != ''
+		p.oval(m.x, m.y, (5.0 if big else 2.6 if m.elite else 2.0) / s, (5.0 if big else 2.6 if m.elite else 2.0) / s, '#ff3b6b' if big else '#ffc21a' if m.elite else '#e0304a')
+	_pulse(W.H.x, W.H.y, s, '#1766c4')

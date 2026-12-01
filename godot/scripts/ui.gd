@@ -944,6 +944,24 @@ func open_map() -> void:
 	var S: Dictionary = G.S
 	sheet_open('map')
 	h3('แผนที่โรงเรียน')
+	# where the hero is, on a picture of the school
+	var where = ('📍 อยู่ใน %s ชั้น %d' % [Data.DUN[W.dun.i].n, W.dun.f]) if W.dun != null else ('📍 อยู่ที่ ' + Data.ZONES[W.zone].n)
+	para(where, 15, BLUE)
+	var mm = MiniMap.new()
+	mm.custom_minimum_size = Vector2(0, 160)
+	mm.size_flags_horizontal = SIZE_EXPAND_FILL
+	sheet_body.add_child(mm)
+	var info = para('แตะโซนหรืออาคารบนแผนที่เพื่อเลือกที่จะไป', 13, SUB)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var go = btn('เลือกที่หมายบนแผนที่', func(): map_action.call(), true, '#12a150')
+	btns([go])
+	mm.picked.connect(func(kind: String, i: int): _map_pick(kind, i, info, go))
+	if W.dun != null:
+		para('ผังชั้นนี้ · 🪜 บันได (เขียว = ขึ้นได้) · จุดแดง = มอน', 13, INK)
+		var fm = MiniMap.new(true)
+		fm.custom_minimum_size = Vector2(0, 120)
+		fm.size_flags_horizontal = SIZE_EXPAND_FILL
+		sheet_body.add_child(fm)
 	para('🏫 ลุยในอาคาร' + ('' if S.boss > 0 or S.lv >= 10 else ' · เปิดเมื่อชนะบอสหรือ Lv 10'), 14, INK)
 	for i in Data.DUN.size():
 		var d: Dictionary = Data.DUN[i]
@@ -961,6 +979,32 @@ func open_map() -> void:
 	para('ร้านสวัสดิการ', 14, INK)
 	item_row('🧪 ยาฟื้นพลัง x5', 'มีอยู่ %d' % S.pot, [btn('🪙100', func(): G.S.gold -= 100; G.S.pot += 5; G.save(); G.changed.emit(), S.gold < 100)])
 	item_row('💠 หินตีบวก x5', 'มีอยู่ %d' % S.stone, [btn('🪙250', func(): G.S.gold -= 250; G.S.stone += 5; G.save(); G.changed.emit(), S.gold < 250)])
+
+var map_action: Callable = func(): pass
+
+## a zone or building was tapped on the picture map: describe it and set up the go button
+func _map_pick(kind: String, i: int, info: Label, go: Button) -> void:
+	var S: Dictionary = G.S
+	if kind == 'dun':
+		var d: Dictionary = Data.DUN[i]
+		var b = int(S.dun.get(str(i), 0))
+		var o: bool = G.unlocked_dun(i)
+		var done: bool = b >= d.floors
+		var prog = ('สถิติชั้น %d' % b) if d.floors == 999 else ('ผ่าน %d/%d ชั้น' % [b, d.floors])
+		info.text = '🏫 %s · Lv %d+ · %s · บอส %s · ◈ ดรอปชุด%s' % [d.n, d.lv, prog, d.bn, Data.SETS[d.theme].n]
+		var here: bool = W.dun != null and W.dun.i == i
+		go.text = 'อยู่ที่นี่' if here else '🔒 ยังล็อก (ผ่านอาคารก่อนหน้าก่อน)' if not o else ('ฟาร์มซ้ำ ' if done else 'เข้า ') + d.n
+		go.disabled = here or not o
+		map_action = func(): W.enter(i); close_sheet()
+	else:
+		var z: Dictionary = Data.ZONES[i]
+		var lock: bool = S.lv < z.need
+		var here: bool = i == W.zone and W.dun == null
+		info.text = '%s · %s%s' % [z.n, z.lv, ' · ◈ ดรอปชุดพญาวานร' if i == 2 else '']
+		go.text = 'อยู่ที่นี่' if here else '🔒 ต้อง Lv %d' % z.need if lock else 'ไป ' + z.n
+		go.disabled = here or lock
+		map_action = func(): W.travel(i); close_sheet()
+	Sfx.play(800, .06, 'sine', 1000, .03)
 
 # ---------- gacha ----------
 func open_gacha() -> void:
