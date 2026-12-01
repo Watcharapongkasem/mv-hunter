@@ -25,6 +25,12 @@ var death: Label
 var hud_t = 0.0
 var sure = 0.0
 var forge_view = null
+## On wide screens (desktop) the HUD and menus stay in a phone-width column in the middle,
+## instead of stretching across the whole screen. The game world still fills the screen.
+const COLUMN_MAX = 560.0
+var head: PanelContainer
+var foot_panel: PanelContainer
+var quest_box: PanelContainer
 var vignette: TextureRect
 
 func _ready() -> void:
@@ -136,7 +142,7 @@ func _build_stage() -> void:
 	add_child(death)
 
 func _build_header() -> void:
-	var head = PanelContainer.new()
+	head = PanelContainer.new()
 	var s = StyleBoxFlat.new()
 	s.bg_color = Color('#1b1450e6')
 	s.content_margin_left = 10; s.content_margin_right = 10; s.content_margin_top = 7; s.content_margin_bottom = 7
@@ -183,6 +189,7 @@ func _build_header() -> void:
 	quest_lbl = label('', 13, Color('#ffe9a3'))
 	quest_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	var qp = PanelContainer.new()
+	quest_box = qp
 	qp.add_theme_stylebox_override('panel', sb(Color('#10173acc'), 10, 4))
 	qp.add_child(quest_lbl)
 	qp.position = Vector2(8, 88)
@@ -199,7 +206,7 @@ func _build_header() -> void:
 	add_child(toast_box)
 
 func _build_footer() -> void:
-	var foot_panel = PanelContainer.new()
+	foot_panel = PanelContainer.new()
 	var s = StyleBoxFlat.new()
 	s.bg_color = Color.WHITE
 	s.content_margin_left = 5; s.content_margin_right = 5; s.content_margin_top = 8; s.content_margin_bottom = 8
@@ -344,8 +351,15 @@ func _process(dt: float) -> void:
 		death.text = 'ฟื้นใน %d' % ceili(W.dead_t)
 	toast_box.position = Vector2((size.x - toast_box.size.x) / 2, 120)
 	# keep the action buttons in the bottom-right corner whatever the screen shape
-	pad.position = Vector2(size.x - pad.size.x - 8, size.y - pad.size.y - 66)
-	auto_btn.position = Vector2(size.x - auto_btn.size.x - 8, pad.position.y - auto_btn.size.y - 8)
+	var col = column()
+	for c in [head, foot_panel, sheet]:
+		c.anchor_left = 0; c.anchor_right = 0
+		c.offset_left = col.x; c.offset_right = col.y
+	quest_box.position.x = col.x + 8
+	if fps_lbl != null:
+		fps_lbl.get_parent().position.x = col.x + 8
+	pad.position = Vector2(col.y - pad.size.x - 8, size.y - pad.size.y - 66)
+	auto_btn.position = Vector2(col.y - auto_btn.size.x - 8, pad.position.y - auto_btn.size.y - 8)
 
 func hud() -> void:
 	var S: Dictionary = G.S
@@ -1034,3 +1048,9 @@ func _fps_tick(dt: float) -> void:
 	_ft.clear()
 	_fps_t = 0
 	_hitches = 0
+
+## left and right edge of the UI column
+func column() -> Vector2:
+	var w = min(size.x, COLUMN_MAX)
+	var x0 = (size.x - w) / 2
+	return Vector2(x0, x0 + w)
