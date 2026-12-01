@@ -200,6 +200,30 @@ func _self_test() -> void:
 	zoom_mul = 1.0
 	ui.open_stat(); await shot.call('stat_jobs')
 	ui.open_bag(); await shot.call('bag_mage')
+	# class advancement, a full item set and the buff skills
+	ui.close_sheet()
+	G.S.job = 'axe'
+	G.S.lv = 45; G.S.tier = 0
+	var before = G.stats().atk
+	print('advance ', G.advance(), ' ', G.advance(), ' ', G.advance(), ' tier=', G.tier(), ' atk ', before, '->', G.stats().atk)
+	for s in ['w', 'a', 'r']:
+		var it = G.make_item(30, 0, 'monkey')
+		it.s = s
+		G.S.eq[s] = it
+	print('set monkey=', G.set_n('monkey'), ' 3pc=', G.set3('monkey'), ' name=', G.iname(G.S.eq.w))
+	var mm2 = W.spawn('golem', 20, Vector2(W.H.x + 30, W.H.y))
+	mm2.wait = 999.0; mm2.stun = 999.0
+	for i in [8, 9]:
+		W.H.cd[i] = 0.0
+		print('buff ', i, ' ', G.sk(i).n, ' cast=', W.skill(i), ' : ', G.skill_desc(i, 1))
+	print('buffed hp ', G.buffed('hp'), ' dr ', G.buffed('dr'), ' aura ', G.buffed('aura'))
+	zoom_mul = 2.4
+	await get_tree().create_timer(.6).timeout
+	await shot.call('buffs')
+	zoom_mul = 1.0
+	ui.open_stat(); await shot.call('advance')
+	ui.show_item(G.S.eq.w.id); await shot.call('set_item')
+	ui.open_skills(); await shot.call('skills_buff')
 	print('TEST DONE lv=%d kills=%d' % [G.S.lv, G.S.kills])
 	get_tree().quit()
 

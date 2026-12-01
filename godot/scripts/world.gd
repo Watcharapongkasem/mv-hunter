@@ -36,9 +36,13 @@ func _ready() -> void:
 	H = new_hero()
 
 func new_hero() -> Dictionary:
-	return {x = 556.0, y = 358.0, face = 1, cd = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], shield = 0.0, rage = 0.0, rageAtk = 0.0,
+	var cd = []
+	cd.resize(Data.SKILLS.size())
+	cd.fill(0.0)
+	return {x = 556.0, y = 358.0, face = 1, cd = cd, shield = 0.0, rage = 0.0, rageAtk = 0.0,
 		chain = null, potCd = 0.0, wait = 0.0, swing = 0.0, spin = 0.0, flash = 0.0, hp = 1.0, moving = false,
-		chase = null, best = 0.0, since = 0.0, pet = null}
+		chase = null, best = 0.0, since = 0.0, pet = null,
+		buff = {}, aura_t = 0.0, lab_t = 0.0, cls_t = 0.0} # buff: skill index -> seconds left; *_t: set effect timers
 
 func begin(job: String, is_new: bool) -> void:
 	G.S = G.fresh(job) if is_new else G.load_save(job)
@@ -263,6 +267,12 @@ func dmg_mon(m: Dictionary, mult: float, quiet := false) -> void:
 		burst(m.x, m.y - 14 * Data.K, Data.AURA[wp], wp * 3, 50 + wp * 20)
 	var s = G.stats()
 	var cr = randf() * 100 < s.crit
+	if (m.elite or big(m)) and G.set3('tower'):
+		mult *= 1.35
+	if cr and G.set3('class') and T >= H.cls_t:
+		H.cls_t = T + .15
+		for j in H.cd.size():
+			H.cd[j] = max(0, H.cd[j] - .3)
 	var d = int(round(s.atk * mult * randf_range(.9, 1.1) * (2 if cr else 1)))
 	m.hp -= d; m.flash = .1; m.aggro = true
 	text(m.x, m.y - (80 if m.type == 'boss' else 28) * Data.K, str(d) + ('!' if cr else ''), '#ffb52e' if cr else '#ffffff', 16 if cr else 11)
@@ -291,7 +301,7 @@ func kill(m: Dictionary) -> void:
 		S.tk += 10 if S.boss == 1 else 3
 		boss = null; shake = 1
 		for i in 4:
-			drop(m, G.make_item(10, 3 if i < 1 else 2))
+			drop(m, G.make_item(10, 3 if i < 1 else 2, 'monkey' if i == 1 else ''))
 		S.stone += 20; S.wins += 1
 		toast('🏆 ชนะพญาวานรแก้ว!', '#ffd83d')
 		boss_t = 45
@@ -299,7 +309,7 @@ func kill(m: Dictionary) -> void:
 	elif m.warden:
 		shake = .8
 		drop(m, G.make_item(m.lv, 3 if randf() < .35 else 2))
-		drop(m, G.make_item(m.lv, 2))
+		drop(m, G.make_item(m.lv, 3 if randf() < .35 else 2, Data.DUN[dun.i].theme)) # every warden gives a piece of its building's set
 		S.stone += 10
 		Sfx.play(500, 1, 'triangle', 1500, .12)
 	else:
@@ -307,7 +317,19 @@ func kill(m: Dictionary) -> void:
 			var r = null
 			if m.elite:
 				r = 3 if randf() < .2 else 2 if randf() < .6 else 1
-			drop(m, G.make_item(m.lv, r))
+			var set_k = ''
+			if dun != null and randf() < (.3 if m.elite else .12):
+				set_k = Data.DUN[dun.i].theme
+			drop(m, G.make_item(m.lv, r, set_k))
+	if G.set3('office'):
+		var mx = G.stats().hp
+		H.hp = min(mx, H.hp + mx * .03)
+	if G.set3('hall') and not is_b:
+		ring(m.x, m.y, 40, Data.SETS.hall.c, .35)
+		burst(m.x, m.y - 6, '#ff9a4a', 14, 110)
+		for o in M:
+			if not o.dead and dist(o, m) < 40:
+				dmg_mon(o, 1.2, true)
 		if randf() < (1.0 if m.elite else .28):
 			var n = 5 if m.elite else 1
 			S.stone += n
@@ -319,7 +341,10 @@ func kill(m: Dictionary) -> void:
 func drop(m: Dictionary, it: Dictionary) -> void:
 	var q = nav.free_near(m.x + randf_range(-26, 26), m.y + randf_range(-16, 16))
 	DR.append({x = q.x, y = q.y, it = it, t = 0.0, dead = false, magnet = false})
-	if it.r >= 2:
+	if it.has('set'):
+		Sfx.play(700, .8, 'sine', 1800, .1)
+		toast('🧩 ชิ้นชุด! %s (มีแล้ว %d/3 ชิ้นที่ใส่)' % [G.iname(it), G.set_n(it.set)], Data.SETS[it.set].c)
+	elif it.r >= 2:
 		Sfx.play(700, .6, 'sine', 1500, .1)
 		toast(('🔥 ตำนาน! ' if it.r == 3 else '✨ ล้ำค่า! ') + G.iname(it), Data.RAR[it.r].c)
 
@@ -352,9 +377,11 @@ func gain(x: int) -> void:
 		burst(H.x, H.y - 20 * Data.K, '#ffe45c', 60, 180)
 		text(H.x, H.y - 52 * Data.K, 'LEVEL UP!', '#ffe45c', 22)
 		Sfx.play(400, .7, 'triangle', 1300, .12)
+		if G.can_advance() and S.lv == Data.TIER_LV[G.tier() + 1]:
+			toast('🎖️ เลื่อนขั้นเป็น %s ได้แล้ว! แตะเมนูตัวละคร' % G.title(null, G.tier() + 1), Data.TIER_COL[G.tier() + 1])
 		for si in Data.SKILLS.size():
 			var sk: Dictionary = G.sk(si)
-			if sk.lv != S.lv:
+			if sk.lv != S.lv or sk.has('tier'): # buff skills come with the class advancement
 				continue
 			var free: int = S.slots.find(null)
 			if not S.slots.has(si) and free >= 0:
@@ -370,10 +397,16 @@ func hurt_hero(d: float) -> void:
 	if dead_t > 0:
 		return
 	var s = G.stats()
-	var n: int = max(1, int(round(d * (1 - G.reduction(s.def)) * (.4 if H.shield > 0 else 1.0))))
+	var n: int = max(1, int(round(d * (1 - G.reduction(s.def)) * (.4 if H.shield > 0 else 1.0) * (1 - min(.6, G.buffed('dr'))))))
 	H.hp -= n
 	H.flash = .12
 	text(H.x, H.y - 34 * Data.K, '-%d' % n, '#ff7474')
+	if H.hp > 0 and H.hp < s.hp * .3 and T >= H.lab_t and G.set3('lab'):
+		H.lab_t = T + 40
+		H.shield = 6.0
+		H.hp = min(s.hp, H.hp + s.hp * .3)
+		ring(H.x, H.y, 34, Data.SETS.lab.c, .7)
+		text(H.x, H.y - 50 * Data.K, '🧬 ชุดกลายพันธุ์!', Data.SETS.lab.c, 14)
 	if H.hp <= 0:
 		H.hp = 0
 		dead_t = 4
@@ -410,7 +443,7 @@ func skill(i) -> bool:
 	if i == null or i < 0 or i >= Data.SKILLS.size():
 		return false
 	var k: Dictionary = Data.SKILLS[i]
-	if dead_t > 0 or S.lv < k.lv or H.cd[i] > 0:
+	if dead_t > 0 or not G.sk_open(i) or H.cd[i] > 0:
 		return false
 	var s = G.stats()
 	var l = G.skl(i)
@@ -552,12 +585,47 @@ func skill(i) -> bool:
 			var mult = {sword = 1.7, axe = 2.2, bow = 1.4, mage = 1.6}[job]
 			H.chain = {n = n, t = 0.0, m = mult * B, last = null}
 			Sfx.play(600, .3, 'square', 1200, .07)
-	H.cd[i] = k.cd * (1 - .02 * (l - 1))
+		8, 9:
+			# buff skills: only worth casting with monsters around
+			if near.is_empty() or dist(near[0], H) > 130 or H.buff.get(i, 0.0) > 1:
+				return false
+			var bd: Dictionary = G.buff_def(i)
+			H.buff[i] = G.buff_dur(i, l)
+			if bd.has('hp'):
+				H.hp += s.hp * G.buff_val(i, 'hp', l)
+			ring(H.x, H.y, 60, bd.c, .7)
+			ring(H.x, H.y, 30, '#ffffff', .5)
+			burst(H.x, H.y - 10, bd.c, 40, 150)
+			text(H.x, H.y - 60 * Data.K, bd.ic + ' ' + bd.n, bd.c, 15)
+			shake = .3
+			Sfx.play(300, .7, 'triangle', 1100, .1)
+	H.cd[i] = k.cd * (1 - .02 * (l - 1)) * (1 - G.set_two('cd'))
+	if G.set3('lib') and randf() < .3:
+		var tg = M.filter(func(m): return not m.dead and dist(m, H) < 160)
+		if not tg.is_empty():
+			var m: Dictionary = tg.pick_random()
+			_bolt(m.x, m.y - 6)
+			dmg_mon(m, 2.5, true)
 	return true
 
 func skill_effects(dt: float) -> void:
 	H.shield -= dt
 	H.rage -= dt
+	for b in H.buff:
+		H.buff[b] -= dt
+	var rg = G.buffed('regen')
+	if rg > 0:
+		var mx = G.stats().hp
+		H.hp = min(mx, H.hp + mx * rg * dt)
+	var au = G.buffed('aura')
+	if au > 0:
+		H.aura_t -= dt
+		if H.aura_t <= 0:
+			H.aura_t = 1.0
+			ring(H.x, H.y, 65, Data.JCOL[S.job], .4)
+			for m in M:
+				if not m.dead and dist(m, H) < 65 + (14 if big(m) else 0):
+					dmg_mon(m, au, true)
 	var c = H.chain
 	if c == null or dead_t > 0:
 		return
@@ -657,8 +725,10 @@ func update(dt: float) -> void:
 		elif f.k == 'p':
 			f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 110 * dt
 	FX = FX.filter(func(f): return f.t > 0)
+	var cdt: float = dt * (1 + G.buffed('cdr'))
 	for i in Data.SKILLS.size():
-		H.cd[i] = max(0, H.cd[i] - dt)
+		H.cd[i] = max(0, H.cd[i] - cdt)
+	var hv: float = 78 * (1 + G.buffed('mv'))
 	H.potCd -= dt; H.wait -= dt; H.swing -= dt; H.spin -= dt; H.flash -= dt
 	H.moving = false
 	if dead_t > 0:
@@ -693,7 +763,7 @@ func update(dt: float) -> void:
 		else:
 			H.chase = null
 		if joy_on():
-			var v: float = 78 * min(1, joy.mag)
+			var v: float = hv * min(1, joy.mag)
 			var nx: float = H.x + joy.x * v * dt; var ny: float = H.y + joy.y * v * dt
 			if not nav.solid_at(nx, H.y) and nx > 8 and nx < Data.WW - 8: H.x = nx
 			if not nav.solid_at(H.x, ny) and ny > 8 and ny < Data.WH - 8: H.y = ny
@@ -712,16 +782,16 @@ func update(dt: float) -> void:
 				if d.t > .5 and not d.dead and dist(d, H) < bd:
 					bd = dist(d, H); dd = d
 			if dun != null and dun.clear and dd == null:
-				if nav.nav(H, dun.stairs.x, dun.stairs.y, 78, dt) or Vector2(H.x, H.y).distance_to(dun.stairs) < 14:
+				if nav.nav(H, dun.stairs.x, dun.stairs.y, hv, dt) or Vector2(H.x, H.y).distance_to(dun.stairs) < 14:
 					next_floor()
 				else:
 					H.moving = true
 			elif dd != null and (t == null or td > reach(t)):
-				if nav.nav(H, dd.x, dd.y, 78, dt) or dist(dd, H) < 12:
+				if nav.nav(H, dd.x, dd.y, hv, dt) or dist(dd, H) < 12:
 					pick_up(dd)
 				H.moving = true
 			elif t != null and td > reach(t):
-				nav.nav(H, t.x, t.y, 78, dt)
+				nav.nav(H, t.x, t.y, hv, dt)
 				H.moving = true
 		else:
 			for d in DR:
@@ -734,6 +804,17 @@ func update(dt: float) -> void:
 			if ranged():
 				shoot(t)
 			dmg_mon(t, 1)
+			if G.set3('monkey') and randf() < .2 and not t.dead:
+				text(t.x, t.y - 46 * Data.K, 'ตีซ้ำ!', Data.SETS.monkey.c, 12)
+				dmg_mon(t, 1, true)
+			var multi = int(G.buffed('multi'))
+			if multi > 0:
+				var others = M.filter(func(m): return not m.dead and not is_same(m, t) and dist(m, H) < reach(m) + 40)
+				others.sort_custom(func(a, b): return dist(a, H) < dist(b, H))
+				for m in others.slice(0, multi):
+					if ranged():
+						shoot(m)
+					dmg_mon(m, 1, true)
 		if S.auto:
 			auto_skills(t)
 		skill_effects(dt)
@@ -858,7 +939,7 @@ func pet_step(dt: float) -> void:
 
 func reset_all() -> void:
 	G.S = G.fresh(G.S.job)
-	H.pet = null; H.chain = null; H.rage = 0.0; H.shield = 0.0
+	H.pet = null; H.chain = null; H.rage = 0.0; H.shield = 0.0; H.buff = {}
 	H.hp = G.stats().hp
 	G.changed.emit()
 	travel(0)

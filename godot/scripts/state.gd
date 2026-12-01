@@ -23,10 +23,86 @@ func fresh(job := 'sword') -> Dictionary:
 	return {lv = 1, xp = 0, pts = 0, str = 0, vit = 0, agi = 0, gold = 100, stone = 3, pot = 10,
 		eq = {w = {id = 1, s = 'w', r = 0, lv = 1, plus = 0, af = []}, a = null, r = null},
 		bag = [], uid = 2, kills = 0, boss = 0, q = 0, auto = true, salv = 0, zone = 0, wins = 0, tk = 10,
-		pets = {}, pet = null, pity = 0, dun = {}, sk = {}, slots = [0, 1, 2, 3], job = job}
+		pets = {}, pet = null, pity = 0, dun = {}, sk = {}, slots = [0, 1, 2, 3], job = job, tier = 0}
 
 func job() -> Dictionary:
 	return Data.JOBS.get(S.get('job', 'sword'), Data.JOBS.sword)
+
+# ---------- class advancement ----------
+func tier() -> int:
+	return int(S.get('tier', 0))
+
+func title(job_k = null, t = null) -> String:
+	var k: String = S.get('job', 'sword') if job_k == null else job_k
+	return Data.JTITLE[k][tier() if t == null else t]
+
+func can_advance() -> bool:
+	return tier() < 2 and S.lv >= Data.TIER_LV[tier() + 1]
+
+## move up one class tier: stronger stats and a new buff skill (8 or 9)
+func advance() -> bool:
+	if not can_advance():
+		return false
+	S.tier = tier() + 1
+	var si: int = 7 + S.tier
+	var free: int = S.slots.find(null)
+	if free >= 0:
+		S.slots[free] = si
+	var H: Dictionary = W.H
+	H.hp = stats().hp
+	W.ring(H.x, H.y, 130, Data.TIER_COL[S.tier], 1.0)
+	W.burst(H.x, H.y - 20 * Data.K, Data.TIER_COL[S.tier], 80, 200)
+	W.text(H.x, H.y - 56 * Data.K, title(), Data.TIER_COL[S.tier], 22)
+	W.shake = .6
+	W.toast('🎖️ เลื่อนขั้นเป็น %s! ปลดสกิล %s %s' % [title(), sk(si).ic, sk(si).n], Data.TIER_COL[S.tier])
+	Sfx.play(300, 1.2, 'triangle', 1500, .12)
+	save(); changed.emit()
+	return true
+
+# ---------- item sets ----------
+## how many equipped pieces belong to set k
+func set_n(k: String) -> int:
+	var n = 0
+	for s in S.eq:
+		var it = S.eq[s]
+		if it != null and it.get('set', '') == k:
+			n += 1
+	return n
+
+## the 2-piece stat of every set worn twice or more
+func set_two(stat: String) -> float:
+	var v = 0.0
+	for k in Data.SETS:
+		if set_n(k) >= 2:
+			v += Data.SETS[k].two.get(stat, 0.0)
+	return v
+
+func set3(k: String) -> bool:
+	return set_n(k) >= 3
+
+# ---------- buffs (skills 8 and 9) ----------
+func buff_def(i: int) -> Dictionary:
+	return Data.JBUFF[S.get('job', 'sword')][i - 8]
+
+## value of effect e of buff skill i at level l
+func buff_val(i: int, e: String, l: int) -> float:
+	var v: float = buff_def(i).get(e, 0.0)
+	match e:
+		'multi', 'cdr', 'mv': return v
+		'dr': return min(.6, v * (1 + .05 * (l - 1)))
+	return v * boost(l)
+
+func buff_dur(i: int, l: int) -> float:
+	return buff_def(i).dur + .4 * (l - 1)
+
+## sum of effect e over the buffs running on the hero now
+func buffed(e: String) -> float:
+	var v = 0.0
+	var b = W.H.get('buff', {})
+	for i in b:
+		if b[i] > 0:
+			v += buff_val(i, e, skl(i))
+	return v
 
 # ---------- save ----------
 var no_save = false # the automatic tests must never overwrite the player's save
@@ -71,7 +147,10 @@ func _item(it):
 	var af = []
 	for a in it.get('af', []):
 		af.append([str(a[0]), int(a[1])])
-	return {id = int(it.id), s = str(it.s), r = int(it.r), lv = int(it.lv), plus = int(it.plus), af = af}
+	var o = {id = int(it.id), s = str(it.s), r = int(it.r), lv = int(it.lv), plus = int(it.plus), af = af}
+	if Data.SETS.has(str(it.get('set', ''))):
+		o.set = str(it.set)
+	return o
 
 func load_save(job: String) -> Dictionary:
 	var s = fresh(job)
@@ -81,7 +160,7 @@ func load_save(job: String) -> Dictionary:
 	for k in raw:
 		s[k] = raw[k]
 	# JSON turns every number into a float; put the ints back
-	for k in ['lv', 'xp', 'pts', 'str', 'vit', 'agi', 'gold', 'stone', 'pot', 'uid', 'kills', 'boss', 'q', 'salv', 'zone', 'wins', 'tk', 'pity']:
+	for k in ['lv', 'xp', 'pts', 'str', 'vit', 'agi', 'gold', 'stone', 'pot', 'uid', 'kills', 'boss', 'q', 'salv', 'zone', 'wins', 'tk', 'pity', 'tier']:
 		s[k] = int(s[k])
 	for k in ['w', 'a', 'r']:
 		s.eq[k] = _item(s.eq.get(k))
@@ -150,6 +229,15 @@ func stats() -> Dictionary:
 	def += S.vit * .6
 	var J = job()
 	atk *= J.atk; hp *= J.hp; spd += J.spd; crit += J.crit; def += J.def
+	var tm: float = Data.TIER_MUL[tier()]
+	atk *= tm; hp *= tm
+	# item sets (2 pieces) and running buffs
+	atk *= 1 + set_two('atk') + buffed('atk')
+	hp *= 1 + set_two('hp') + buffed('hp')
+	crit += set_two('crit') + buffed('crit')
+	spd += set_two('spd') + buffed('spd')
+	leech += set_two('leech') + buffed('leech')
+	def += set_two('def')
 	if S.pet != null:
 		var l = pet_lv(S.pet)
 		if S.pet == 'dog': atk *= 1 + l * .08
@@ -174,7 +262,11 @@ func variant(it) -> int:
 
 func iname(it) -> String:
 	var n: String
-	if it.s == 'w':
+	if it.has('set'):
+		# set pieces are named after their set, e.g. "ธนูยาวพญาวานร", "ชุดพญาวานร"
+		var noun: String = Data.WNOUN[S.get('job', 'sword')][variant(it)] if it.s == 'w' else 'ชุด' if it.s == 'a' else 'แหวน'
+		n = noun + Data.SETS[it.set].n
+	elif it.s == 'w':
 		# class weapon + material by item level, e.g. "ธนูยาวมรกต"
 		n = Data.WNOUN[S.get('job', 'sword')][variant(it)] + Data.MAT[Data.mat(it.lv)][0]
 		if it.r == 3:
@@ -185,10 +277,12 @@ func iname(it) -> String:
 		n = Data.SLOT[it.s].names[it.r]
 	return n + (' +%d' % it.plus if it.plus else '')
 
-func make_item(lv: int, r = null) -> Dictionary:
+func make_item(lv: int, r = null, set_k := '') -> Dictionary:
 	if r == null:
 		var x = randf()
 		r = 0 if x < .62 else 1 if x < .89 else 2 if x < .98 else 3
+	if set_k != '':
+		r = max(r, 2) # set pieces are always ล้ำค่า or better
 	var s: String = ['w', 'w', 'a', 'a', 'r'].pick_random()
 	var keys = Data.AFF.keys()
 	keys.shuffle()
@@ -197,6 +291,8 @@ func make_item(lv: int, r = null) -> Dictionary:
 	for a in keys.slice(0, Data.RAR[r].a):
 		af.append([a, max(1, int(round(per[a] * randf_range(.7, 1.2))))])
 	var it = {id = S.uid, s = s, r = r, lv = lv, plus = 0, af = af}
+	if set_k != '':
+		it.set = set_k
 	S.uid += 1
 	return it
 
@@ -229,9 +325,22 @@ func sk_pts() -> int:
 ## skill i of the current class: {ic, n, cd, lv}
 func sk(i: int) -> Dictionary:
 	var b: Dictionary = Data.SKILLS[i].duplicate()
-	var j: Array = Data.JSKILL[S.get('job', 'sword')][i]
-	b.ic = j[0]; b.n = j[1]
+	if i >= 8:
+		b.ic = buff_def(i).ic; b.n = buff_def(i).n
+	else:
+		var j: Array = Data.JSKILL[S.get('job', 'sword')][i]
+		b.ic = j[0]; b.n = j[1]
 	return b
+
+## can skill i be used and levelled? (the buff skills also need the class advancement)
+func sk_open(i: int) -> bool:
+	return S.lv >= Data.SKILLS[i].lv and tier() >= Data.SKILLS[i].get('tier', 0)
+
+## what the locked skill i is waiting for
+func sk_need(i: int) -> String:
+	if Data.SKILLS[i].has('tier'):
+		return 'เลื่อนขั้นเป็น %s (Lv %d)' % [title(null, Data.SKILLS[i].tier), Data.SKILLS[i].lv]
+	return 'Lv %d' % Data.SKILLS[i].lv
 
 ## distance at which auto-play casts skill i
 func sk_range(i: int) -> float:
@@ -247,6 +356,17 @@ func sk_range(i: int) -> float:
 	return r
 
 func skill_desc(i: int, l: int) -> String:
+	if i >= 8:
+		var bits = []
+		var names = {atk = 'โจมตี +%d%%', hp = 'พลังชีวิต +%d%%', crit = 'คริ +%d%%', spd = 'ความเร็วตี +%d%%', leech = 'ดูดเลือด +%d%%',
+			regen = 'ฟื้นเลือด %d%%/วิ', dr = 'ลดดาเมจ %d%%', aura = 'ดาเมจรอบตัว %d%%/วิ', cdr = 'คูลดาวน์เร็วขึ้น %d%%', mv = 'เดินเร็ว +%d%%'}
+		for e in ['atk', 'hp', 'crit', 'spd', 'leech', 'regen', 'dr', 'aura', 'cdr', 'mv']:
+			if buff_def(i).has(e):
+				var v = buff_val(i, e, l)
+				bits.append(names[e] % roundi(v * 100 if e in ['atk', 'hp', 'regen', 'dr', 'aura', 'cdr', 'mv'] else v))
+		if buff_def(i).has('multi'):
+			bits.append('ตีปกติโดนเพิ่ม %d ตัว' % buff_def(i).multi)
+		return 'บัพ %.0f วิ: %s' % [buff_dur(i, l), ' · '.join(bits)]
 	match [S.get('job', 'sword'), i]:
 		['axe', 0]: return 'หมุนขวานรอบตัว (วงกว้าง) ดาเมจ %d%%' % pct(2.0, l)
 		['axe', 1]: return 'กระโดดทุบใส่เป้า ดาเมจ %d%% รอบจุดตก ชะงัก' % pct(2.8, l)
@@ -276,7 +396,7 @@ func skill_desc(i: int, l: int) -> String:
 	return ''
 
 func up_skill(i: int) -> void:
-	if sk_pts() < 1 or skl(i) >= Data.SKMAX or S.lv < Data.SKILLS[i].lv:
+	if sk_pts() < 1 or skl(i) >= Data.SKMAX or not sk_open(i):
 		return
 	S.sk[str(i)] = skl(i) + 1
 	Sfx.play(600, .2, 'triangle', 1200, .08)
@@ -288,7 +408,7 @@ func auto_skill_pts() -> void:
 			break
 		var list = []
 		for i in S.slots:
-			if i != null and S.lv >= Data.SKILLS[i].lv and skl(i) < Data.SKMAX:
+			if i != null and sk_open(i) and skl(i) < Data.SKMAX:
 				list.append(i)
 		if list.is_empty():
 			break

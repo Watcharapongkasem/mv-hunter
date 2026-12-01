@@ -102,15 +102,57 @@ const SKILLS := [
 	{ic='🛡️', n='เกราะแก้ว', cd=22, lv=18},
 	{ic='💢', n='คำรามนักสู้', cd=25, lv=22},
 	{ic='👥', n='ดาบเงา', cd=20, lv=28},
+	# buffs unlocked by the class advancements (see TIER_LV)
+	{ic='✨', n='บัพขั้น 2', cd=24, lv=20, tier=1},
+	{ic='✨', n='บัพขั้น 3', cd=30, lv=40, tier=2},
 ]
-const SKILL_RANGE := [44, 118, 100, 112, 60, 110, 88, 108]
+const SKILL_RANGE := [44, 118, 100, 112, 60, 110, 88, 108, 110, 110]
+
+## class advancement: level needed for each tier, stat multiplier, and each class's title per tier
+const TIER_LV := [1, 20, 40]
+const TIER_MUL := [1.0, 1.15, 1.35]
+const TIER_COL := ['#ffe45c', '#7ff5ff', '#ff8ad8']
+const JTITLE := {
+	sword=['นักดาบ', 'อัศวินแก้ว', 'ปรมาจารย์ดาบ'],
+	axe=['นักรบขวาน', 'ขุนศึกคลั่ง', 'ราชันขวานพิโรธ'],
+	bow=['นักธนู', 'พรานเงา', 'เทพธนูวายุ'],
+	mage=['จอมเวท', 'ผู้เรียกอสนี', 'มหาจอมเวทแก้ว'],
+}
+
+## buff skills 8 and 9 of each class. Effects (scaled by skill level unless noted):
+## atk/hp = fraction more, crit/spd/leech = flat %, regen = fraction of max HP per second,
+## aura = damage multiplier per second to everything close, dr = damage taken cut,
+## multi = extra targets for basic attacks (not scaled), cdr = extra cooldown speed (not scaled),
+## mv = faster walking (not scaled)
+const JBUFF := {
+	sword=[{ic='🧘', n='จิตดาบ', dur=10, c='#7ff5ff', atk=.15, crit=15},
+		{ic='👑', n='ออร่าอัศวิน', dur=12, c='#ffe45c', atk=.1, regen=.03, dr=.25}],
+	axe=[{ic='🩸', n='เลือดนักรบ', dur=10, c='#ff4a4a', atk=.1, leech=6},
+		{ic='🗿', n='ร่างยักษ์', dur=12, c='#ffb03b', hp=.3, dr=.2, aura=.5}],
+	bow=[{ic='🌬️', n='ฝีเท้าลม', dur=10, c='#b6ff6a', spd=40, crit=5, mv=.3},
+		{ic='👁️', n='ตาเทพ', dur=10, c='#fff27a', crit=10, multi=2}],
+	mage=[{ic='🧠', n='สมาธิเวท', dur=8, c='#c79bff', atk=.1, cdr=1.0},
+		{ic='🌀', n='เกราะธาตุ', dur=12, c='#8fe8ff', aura=.6, dr=.3}],
+}
+
+## item sets: wearing 2 pieces gives a stat, all 3 (weapon, armour, ring) a special effect.
+## Each building drops its own set (key = its theme), the stadium boss drops 'monkey'.
+const SETS := {
+	'monkey': {n='พญาวานร', c='#ff8ad8', two={spd=15}, t2='ความเร็วตี +15%', t3='ตีปกติมีโอกาส 20% ตีซ้ำอีกครั้ง'},
+	'office': {n='ผู้คุมพัสดุ', c='#d8a66a', two={hp=.15}, t2='พลังชีวิต +15%', t3='ฆ่ามอนแต่ละตัวฟื้นเลือด 3%'},
+	'class': {n='ราชานกเงา', c='#4db2ff', two={crit=8}, t2='คริติคอล +8%', t3='ตีคริติคอลลดคูลดาวน์ทุกสกิล 0.3 วิ'},
+	'lib': {n='เฝ้าตำรา', c='#c8a57c', two={cd=.1}, t2='คูลดาวน์สกิล -10%', t3='ใช้สกิลแล้ว 30% ฟาดสายฟ้าใส่เป้า 250%'},
+	'lab': {n='กลายพันธุ์', c='#3fd8a0', two={def=25}, t2='ป้องกัน +25', t3='เลือดต่ำกว่า 30% ได้โล่ + ฟื้นเลือด 30% (ทุก 40 วิ)'},
+	'hall': {n='ราชครู', c='#ff6a4a', two={atk=.12}, t2='พลังโจมตี +12%', t3='ฆ่ามอนแล้วศพระเบิดใส่รอบข้าง 120%'},
+	'tower': {n='ผู้พิทักษ์หอคอย', c='#8f7be0', two={leech=3}, t2='ดูดเลือด +3%', t3='ดาเมจใส่บอสและมอนเอลีท +35%'},
+}
 ## each class has its own 8 skills: same slot, unlock level and cooldown, own name, look and behaviour
 const JSKILL := {
 	sword=[['🌀','ฟันวงกลม'],['⚡','พุ่งทะลวง'],['🌠','ดาบแก้วพิรุณ'],['🔥','คลื่นดาบเพลิง'],['❄️','วงน้ำแข็ง'],['🛡️','เกราะแก้ว'],['💢','คำรามนักสู้'],['👥','ดาบเงา']],
 	axe=[['🌪️','พายุขวาน'],['💥','กระโดดทุบ'],['🪨','แผ่นดินแยก'],['🔥','ขวานเพลิงบิน'],['❄️','ทุบน้ำแข็ง'],['🛡️','กายเหล็ก'],['😡','คลั่งศึก'],['⚒️','ทุบรัวพิฆาต']],
 	bow=[['🎯','ยิงกระจาย'],['➹','ธนูทะลวง'],['🌧️','ฝนธนู'],['🔥','ธนูเพลิง'],['❄️','ธนูเยือกแข็ง'],['🍃','ลมคุ้มกัน'],['🦅','ตาเหยี่ยว'],['🏹','ยิงรัว']],
 	mage=[['💫','วงเวทระเบิด'],['⚡','สายฟ้าฟาด'],['☄️','อุกกาบาต'],['🔥','ลำแสงเพลิง'],['❄️','พายุหิมะ'],['🔮','โล่มานา'],['✨','เวทล้นพลัง'],['🌩️','สายฟ้าลูกโซ่']],
-}
+} # skills 8 and 9 take their icon and name from JBUFF
 ## colour of each class's skill effects
 const JCOL := {sword='#7ff5ff', axe='#ffb03b', bow='#b6ff6a', mage='#c79bff'}
 

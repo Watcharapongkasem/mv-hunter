@@ -362,9 +362,21 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 	p.save()
 	p.scale(Data.K, Data.K)
 	p.oval(0, 0, 11, 4, '#0006')
-	p.ellipse_line(0, 0, 14, 5.5, '#ffe45c', 1.5)
+	# the ring under the feet shows the class tier
+	var tr := int(S.get('tier', 0))
+	p.ellipse_line(0, 0, 14, 5.5, Data.TIER_COL[tr], 1.5 + tr * .5)
+	if tr >= 1:
+		p.ellipse_line(0, 0, 18 + sin(T * 4) * 1.5, 7, Data.TIER_COL[tr], 1.0)
+	if tr >= 2:
+		p.glow(0, 0, 22, Data.TIER_COL[tr], .35)
 	if dead:
 		p.rotate(-1.4)
+	var bf = H.get('buff', {})
+	for i in bf:
+		if bf[i] > 0:
+			var c: String = Data.JBUFF[job][i - 8].c
+			p.glow(0, -18, 30 + sin(T * 8 + i) * 3, c, .55)
+			p.ellipse_line(0, -2, 20 + fmod(T * 30, 10), 7, c, 1.2)
 	if H.rage > 0:
 		p.glow(0, -16, 34 + sin(T * 14) * 4, '#ff4a1f', .75)
 	if H.shield > 0:
@@ -408,8 +420,9 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 	_hero_label(p, S, w, pt, job)
 
 static func _hero_label(p: Painter, S: Dictionary, w: Dictionary, pt: int, job: String) -> void:
-	var n = 'Lv%d %s' % [S.lv, Data.JOBS[job].n] + (' ✦+%d' % w.plus if w.plus >= 4 else '')
-	p.text(n, 0, 8, 5, Data.AURA[pt] if pt >= 2 else '#fff', '#10173a', 1.5)
+	var tr := int(S.get('tier', 0))
+	var n = 'Lv%d %s' % [S.lv, Data.JTITLE[job][tr]] + (' ✦+%d' % w.plus if w.plus >= 4 else '')
+	p.text(n, 0, 8, 5, Data.AURA[pt] if pt >= 2 else Data.TIER_COL[tr] if tr > 0 else '#fff', '#10173a', 1.5)
 
 # ---------- gear pictures for the bag / forge ----------
 static func gear(p: Painter, it: Dictionary, t: float) -> void:
