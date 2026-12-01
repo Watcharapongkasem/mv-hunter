@@ -29,6 +29,8 @@ var forge_view = null
 ## instead of stretching across the whole screen. The game world still fills the screen.
 const COLUMN_MAX = 560.0
 var head: PanelContainer
+var head_style: StyleBoxFlat
+const HUD_CARD_W = 360.0
 var foot_panel: PanelContainer
 var quest_box: PanelContainer
 var vignette: TextureRect
@@ -148,6 +150,7 @@ func _build_header() -> void:
 	s.content_margin_left = 10; s.content_margin_right = 10; s.content_margin_top = 7; s.content_margin_bottom = 7
 	s.border_width_bottom = 2; s.border_color = Color('#8fe8ff55')
 	head.add_theme_stylebox_override('panel', s)
+	head_style = s
 	head.set_anchors_and_offsets_preset(PRESET_TOP_WIDE)
 	add_child(head)
 	var v = VBoxContainer.new()
@@ -352,12 +355,24 @@ func _process(dt: float) -> void:
 	toast_box.position = Vector2((size.x - toast_box.size.x) / 2, 120)
 	# keep the action buttons in the bottom-right corner whatever the screen shape
 	var col = column()
-	for c in [head, foot_panel, sheet]:
+	for c in [foot_panel, sheet]:
 		c.anchor_left = 0; c.anchor_right = 0
 		c.offset_left = col.x; c.offset_right = col.y
-	quest_box.position.x = col.x + 8
+	# wide screen: level / HP / EXP as a small card in the top-left corner; phone: full-width bar
+	var wide = size.x > COLUMN_MAX + 2 * HUD_CARD_W * .5
+	head.anchor_left = 0; head.anchor_right = 0
+	if wide:
+		head.offset_left = 12; head.offset_right = 12 + HUD_CARD_W; head.offset_top = 12
+		head_style.set_corner_radius_all(14)
+		head_style.set_border_width_all(2)
+	else:
+		head.offset_left = col.x; head.offset_right = col.y; head.offset_top = 0
+		head_style.set_corner_radius_all(0)
+		head_style.set_border_width_all(0); head_style.border_width_bottom = 2
+	var left = head.offset_left + (0 if wide else 8)
+	quest_box.position = Vector2(left, head.offset_top + head.size.y + 6)
 	if fps_lbl != null:
-		fps_lbl.get_parent().position.x = col.x + 8
+		fps_lbl.get_parent().position = Vector2(left, quest_box.position.y + quest_box.size.y + 6)
 	pad.position = Vector2(col.y - pad.size.x - 8, size.y - pad.size.y - 66)
 	auto_btn.position = Vector2(col.y - auto_btn.size.x - 8, pad.position.y - auto_btn.size.y - 8)
 
