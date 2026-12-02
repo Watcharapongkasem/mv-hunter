@@ -25,6 +25,7 @@ var _pts = PackedVector2Array()
 var _cols = PackedColorArray()
 var _idx = PackedInt32Array()
 var _rec = null # while recording: list of ops instead of drawing
+var _fx = false # shapes recorded now are effects: outline() leaves them alone
 
 static func col(c) -> Color:
 	if c is Color:
@@ -84,13 +85,18 @@ func flush() -> void:
 	if _idx.is_empty():
 		return
 	if _rec != null:
-		_rec.append(['m', _pts, _cols, _idx])
+		_rec.append(['m', _pts, _cols, _idx, _fx])
 	else:
 		RenderingServer.canvas_item_add_triangle_array(rid, _idx, _pts, _cols)
 	_pts = PackedVector2Array(); _cols = PackedColorArray(); _idx = PackedInt32Array()
 
 func end() -> void:
 	flush()
+
+## wrap effects (auras, sparks) in effects(true) ... effects(false) so they get no outline
+func effects(on: bool) -> void:
+	flush()
+	_fx = on
 
 func save() -> void:
 	_stack.push_back([xf, alpha])
@@ -271,6 +277,54 @@ func record(fn: Callable) -> Array:
 	alpha = saved_alpha
 	flash = saved_flash
 	return ops
+
+## Give recorded ops a dark outline of width w: the solid shapes are copied four times, shifted
+## diagonally and painted dark, underneath the original. They are merged into the first mesh,
+## so an outlined body is still one draw call. See-through shapes get no outline.
+const OUTLINE = Color(0.05, 0.04, 0.13, 0.9)
+static func outline(ops: Array, w := 1.0) -> Array:
+	var solid = PackedVector2Array() # corners used by solid triangles, shared between them
+	var tris = PackedInt32Array()
+	var first = -1
+	for n in ops.size():
+		var op: Array = ops[n]
+		if op[0] != 'm' or op[4]:
+			continue
+		if first < 0:
+			first = n
+		var pts: PackedVector2Array = op[1]
+		var cols: PackedColorArray = op[2]
+		var idx: PackedInt32Array = op[3]
+		var at = PackedInt32Array() # position in solid + 1, 0 = not copied yet
+		at.resize(pts.size())
+		for i in idx:
+			if cols[i].a < .55:
+				continue
+			if at[i] == 0:
+				solid.append(pts[i])
+				at[i] = solid.size()
+			tris.append(at[i] - 1)
+	if tris.is_empty():
+		return ops
+	var all_pts = PackedVector2Array()
+	var all_idx = PackedInt32Array()
+	for off in [Vector2(-w, -w), Vector2(w, -w), Vector2(-w, w), Vector2(w, w)]:
+		var base = all_pts.size()
+		all_pts.append_array(Transform2D(0.0, off * .75) * solid)
+		for i in tris:
+			all_idx.append(base + i)
+	var n_dark = all_pts.size()
+	var all_cols = PackedColorArray()
+	all_cols.resize(n_dark)
+	all_cols.fill(OUTLINE)
+	var body: Array = ops[first]
+	all_pts.append_array(body[1])
+	all_cols.append_array(body[2])
+	for i in body[3]:
+		all_idx.append(n_dark + i)
+	var out = ops.duplicate()
+	out[first] = ['m', all_pts, all_cols, all_idx, false]
+	return out
 
 ## draw recorded ops at the current transform: no shape math, just hand the stored meshes to the GPU
 func replay(ops: Array) -> void:

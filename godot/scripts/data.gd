@@ -3,7 +3,7 @@ class_name Data
 
 const WW := 1540
 const WH := 660
-const K := 0.45 # character size against the buildings
+const K := 0.54 # character size against the buildings
 const CORE := Vector2(556, 358)
 const BAG := 100
 const SKMAX := 10

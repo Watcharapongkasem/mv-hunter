@@ -34,7 +34,7 @@ func _windows() -> void:
 			var n = int(o.w / 38)
 			for i in n + 1:
 				var q = WorldMap.pt(o,-o.w / 2 + 14 + i * 38, o.d / 2, 14 + (i % 3) * 8)
-				p.glow(q.x, q.y, 11, '#ffb347', .28)
+				p.glow(q.x, q.y, 9, '#ffb347', .12)
 
 func _ground() -> void:
 	var T: float = W.T
@@ -133,7 +133,7 @@ func _glow() -> void:
 							p.tri([[f.x - 1.5, y - 22], [f.x + 1.5, y - 22], [f.x + 1.5, y], [f.x, y + 4], [f.x - 1.5, y]], '#e9fbff')
 			'p':
 				var a0: float = min(1, f.t * 2.5)
-				p.glow(f.x, f.y, 3.2 * f.s, f.c, a0 * .7)
+				p.glow(f.x, f.y, 2.6 * f.s, f.c, a0 * .45)
 			'r':
 				var r: float = f.r * min(1, (1 - f.t / f.max) * 1.8 + .15)
 				p.alpha = f.t / f.max

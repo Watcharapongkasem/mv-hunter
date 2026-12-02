@@ -32,6 +32,7 @@ static func weapon(p: Painter, it: Dictionary, t: float, job := '') -> void:
 ## glow and fire behind a weapon of length ln (from +upgrade tier)
 static func _wfx_back(p: Painter, ln: float, pt: int, t: float, dy := 0.0) -> void:
 	var c: String = Data.AURA[pt]
+	p.effects(true)
 	if pt >= 2:
 		for i in 4:
 			p.glow(8 + ln * i / 3.0, dy * i / 3.0, 6 + pt * 1.7 + sin(t * 7 + i) * 1.5, c, .2 + pt * .08)
@@ -40,10 +41,12 @@ static func _wfx_back(p: Painter, ln: float, pt: int, t: float, dy := 0.0) -> vo
 			var q = fm(t * 1.6 + hsh(i)); var x = 7 + ln * hsh(i + 9); var s = (1 - q) * (4.5 if pt == 4 else 3.2)
 			var cc = ('#ff8a1faa' if i % 3 else '#ffe45caa') if pt == 4 else '#b04bffaa'
 			p.tri([[x - s, 0], [x - q * 7, (-1 if i % 2 else 1) * (3 + q * (8 + pt * 2))], [x + s, 0]], cc)
+	p.effects(false)
 
 ## sparkles and lightning over a weapon of length ln
 static func _wfx_front(p: Painter, ln: float, pt: int, t: float, dy := 0.0) -> void:
 	var c: String = Data.AURA[pt]
+	p.effects(true)
 	if pt:
 		var q = fm(t * .9)
 		p.star(7 + ln * q, dy * q, 2 + pt * .7 * sin(q * 3.14), '#fff')
@@ -61,6 +64,7 @@ static func _wfx_front(p: Painter, ln: float, pt: int, t: float, dy := 0.0) -> v
 			for i in 6:
 				pts.append([6 + ln * i / 5.0, (hsh(k + i * 3 + j * 17) - .5) * 13 + dy * i / 5.0])
 			p.line(pts, '#fff' if j else '#ffe45c', .9)
+	p.effects(false)
 
 const GEM := ['', '#2fc4ff', '#ff3b5c', '#7ff5ff']
 const GUARD := ['#8a5a2b', '#cbd5e1', '#ffd23f', '#ffd23f']
@@ -399,8 +403,7 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 		else:
 			p.translate(3 * kick, -2 * kick)
 			p.rotate(-1.25 + kick * .6)
-		weapon(p, w, T, job)
-		p.oval(0, 0, 3, 3, '#f1c29a')
+		_held_weapon(p, w, T, job)
 		p.restore()
 		_hero_label(p, S, w, pt, job)
 		return
@@ -414,10 +417,15 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 			p.arc(0, 0, R + 8, -1.8, ang, '#ff6a1f' if pt == 4 else '#ff5ad0', 3)
 		p.alpha = a0
 	p.rotate(ang)
-	weapon(p, w, T, job)
-	p.oval(0, 0, 3, 3, '#f1c29a')
+	_held_weapon(p, w, T, job)
 	p.restore()
 	_hero_label(p, S, w, pt, job)
+
+## the weapon and the hand holding it, outlined like the body (rebuilt every frame: only the hero)
+static func _held_weapon(p: Painter, w: Dictionary, T: float, job: String) -> void:
+	p.replay(Painter.outline(p.record(func():
+		weapon(p, w, T, job)
+		p.oval(0, 0, 3, 3, '#f1c29a')), 1.0))
 
 static func _hero_label(p: Painter, S: Dictionary, w: Dictionary, pt: int, job: String) -> void:
 	var tr := int(S.get('tier', 0))
@@ -646,6 +654,10 @@ static func pet(p: Painter, kind: String, face: int, T: float) -> void:
 	p.save(); p.scale(Data.K, Data.K)
 	p.oval(0, 1, 10, 3.5, '#0005'); p.glow(0, -12, 24, c, .6)
 	p.translate(0, -b); p.scale(face, 1)
+	p.replay(Painter.outline(p.record(func(): _pet_body(p, kind, c, T)), 1.1))
+	p.restore()
+
+static func _pet_body(p: Painter, kind: String, c: String, T: float) -> void:
 	if kind == 'owl':
 		var f = sin(T * 12) * 7
 		p.tri([[-5, -24], [-18, -26 - f], [-7, -15]], c); p.tri([[5, -24], [18, -26 - f], [7, -15]], c)
@@ -663,7 +675,6 @@ static func pet(p: Painter, kind: String, face: int, T: float) -> void:
 		else:
 			p.tri([[0, -22], [1, -31], [7, -25]], c); p.tri([[9, -25], [15, -31], [15, -21]], c)
 		p.oval(7, -20, 1.5, 2, '#134e8a'); p.oval(12, -20, 1.5, 2, '#134e8a')
-	p.restore()
 
 const BODY_FRAMES = 24
 const BODY_PERIOD = 4 * PI # m.ph grows 9/s, so one loop of the animation is ~1.4 s
@@ -769,7 +780,8 @@ static func _mon_body(p: Painter, type: String, v: int, g: int, moving: bool, fi
 	if ops == null:
 		var ph = fi * BODY_PERIOD / BODY_FRAMES
 		var frame = {type = type, v = v, g = g, moving = moving, ph = ph}
-		ops = p.record(func(): _body(p, frame, false, type == 'boss', ph / 9.0))
+		# the boss is drawn much bigger, so its outline is thinner in body units
+		ops = Painter.outline(p.record(func(): _body(p, frame, false, type == 'boss', ph / 9.0)), .5 if type == 'boss' else 1.2)
 		_body_cache[key] = ops
 	return ops
 
@@ -783,7 +795,7 @@ static func _hero_body(p: Painter, a, moving: bool, fi: int) -> Array:
 	if ops == null:
 		if not _queued.has('h|' + ak):
 			queue_hero(a)
-		ops = p.record(func(): body(p, a, fi * TAU / HERO_FRAMES, moving, false))
+		ops = Painter.outline(p.record(func(): body(p, a, fi * TAU / HERO_FRAMES, moving, false)), 1.2)
 		_body_cache[key] = ops
 	return ops
 

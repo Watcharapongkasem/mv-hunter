@@ -1,7 +1,7 @@
 extends Node2D
 ## Builds the scene: map, glow layers, Y-sorted actors, lighting, camera and the UI.
 
-const ZONE_TINT := [Color(0.88, 0.9, 1.0), Color(0.82, 0.76, 0.94), Color(0.78, 0.58, 0.68), Color(0.86, 0.86, 1.0)]
+const ZONE_TINT := [Color(0.9, 0.91, 0.96), Color(0.86, 0.84, 0.94), Color(0.78, 0.58, 0.68), Color(0.86, 0.86, 1.0)]
 
 var world_map: WorldMap
 var windows: Node2D
@@ -37,7 +37,7 @@ func _ready() -> void:
 	light = PointLight2D.new()
 	light.texture = Painter.glow_texture()
 	light.texture_scale = 1.6
-	light.energy = .45
+	light.energy = .18
 	light.color = Color('#ffe2b0')
 	add_child(light)
 	cam = Camera2D.new()
@@ -102,6 +102,7 @@ func _perf_test() -> void:
 		frames += 1
 	var total = (Time.get_ticks_usec() - t0) / 1000.0
 	print('PERF frames=%d avg=%.2fms fps=%d worst=%.1fms hitches>25ms=%d monsters=%d drawcalls=%d' % [frames, total / frames, frames * 1000 / total, worst, hitches, W.M.size(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
+	print('PERF memory=%.0fMB cached bodies=%d' % [Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, Art._body_cache.size()])
 	var keys = W.perf.keys()
 	keys.sort_custom(func(a, b): return W.perf[a] > W.perf[b])
 	for k in keys:
