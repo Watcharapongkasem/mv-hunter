@@ -72,7 +72,7 @@ func poly(pts: Array, fill, stroke = null) -> void:
 func face(o, a0: float, a1: float, b: float, z0: float, z1: float, fill) -> void:
 	p.tri([pt(o, a0, b, z0), pt(o, a1, b, z0), pt(o, a1, b, z1), pt(o, a0, b, z1)], fill)
 
-## the same on the right-hand side wall (fixed a, running along b)
+## the same on a side wall (fixed a, running along b)
 func side(o, a: float, b0: float, b1: float, z0: float, z1: float, fill) -> void:
 	p.tri([pt(o, a, b0, z0), pt(o, a, b1, z0), pt(o, a, b1, z1), pt(o, a, b0, z1)], fill)
 
@@ -128,9 +128,11 @@ func block(o, w: float, d: float, h: float, roof: String, wall: String, rh: floa
 	var a = -w / 2; var b = w / 2; var e = -d / 2; var f = d / 2
 	# shadow on the ground
 	poly([pt(o, a, f), pt(o, b, f), pt(o, b + 26, f + 8), pt(o, b + 20, e), pt(o, b, e)], '#17335c30')
+	# The side wall we can see is the LEFT one: depth runs up and to the right on screen (V.x > 0),
+	# so going back from the front-left corner moves outwards, left of the front wall.
 	var side_col = Color.html(wall).darkened(.2)
 	poly([pt(o, a, f), pt(o, b, f), pt(o, b, f, h), pt(o, a, f, h)], wall, '#6d6a7866')
-	poly([pt(o, b, f), pt(o, b, e), pt(o, b, e, h), pt(o, b, f, h)], side_col, '#6d6a7866')
+	poly([pt(o, a, f), pt(o, a, e), pt(o, a, e, h), pt(o, a, f, h)], side_col, '#6d6a7866')
 	var floors: int = max(1, int(h / 18))
 	var fh: float = (h - 4) / floors
 	match style:
@@ -145,13 +147,13 @@ func block(o, w: float, d: float, h: float, roof: String, wall: String, rh: floa
 		for i in sc:
 			var y0 = e + 4 + i * (d - 6) / sc
 			var yd = (d - 6) / sc - 5
-			side(o, b, y0, y0 + yd, z + 2, z + 11, '#2f5b88')
-			side(o, b, y0, y0 + yd, z + 8, z + 11, '#4a7cab')
+			side(o, a, y0, y0 + yd, z + 2, z + 11, '#2f5b88')
+			side(o, a, y0, y0 + yd, z + 8, z + 11, '#4a7cab')
 	# plinth, and the shade the eaves throw on the top of the wall
 	face(o, a, b, f, 0, 3.5, '#8d8478')
-	side(o, b, f, e, 0, 3.5, '#6f685f')
+	side(o, a, f, e, 0, 3.5, '#6f685f')
 	face(o, a, b, f, h - 4, h, '#00000028')
-	side(o, b, f, e, h - 4, h, '#00000028')
+	side(o, a, f, e, h - 4, h, '#00000028')
 	if w > 24:
 		_door(o, f, roof, style)
 	_roof(o, w, d, h, rh, roof)
