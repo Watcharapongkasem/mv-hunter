@@ -10,7 +10,8 @@ var lbl_lv: Label; var lbl_gold: Label; var lbl_stone: Label; var lbl_tk: Label
 var hp_bar: ProgressBar; var hp_txt: Label; var xp_bar: ProgressBar; var xp_txt: Label
 var quest_lbl: Label; var toast_box: PanelContainer; var toast_lbl: Label; var toast_tw: Tween
 var pad: HBoxContainer; var auto_btn: Button; var pot_btn: Button; var skill_box: HBoxContainer; var skill_btns: Array = []
-var foot: Dictionary = {}
+var foot: Dictionary = {} # footer name -> its badge label
+var pot_count: Label
 var snd_btn: Button
 var sheet: PanelContainer; var sheet_scroll: ScrollContainer; var sheet_body: VBoxContainer
 var sheet_tab = ''
@@ -146,25 +147,53 @@ func _build_stage() -> void:
 func _build_header() -> void:
 	head = PanelContainer.new()
 	var s = StyleBoxFlat.new()
-	s.bg_color = Color('#1b1450e6')
-	s.content_margin_left = 10; s.content_margin_right = 10; s.content_margin_top = 7; s.content_margin_bottom = 7
-	s.border_width_bottom = 2; s.border_color = Color('#8fe8ff55')
+	s.bg_color = Color('#161142e8')
+	s.content_margin_left = 9; s.content_margin_right = 9; s.content_margin_top = 7; s.content_margin_bottom = 8
+	s.border_width_bottom = 2; s.border_color = Color('#8fe8ff66')
+	s.shadow_color = Color(0, 0, 0, .3); s.shadow_size = 5
 	head.add_theme_stylebox_override('panel', s)
 	head_style = s
 	head.set_anchors_and_offsets_preset(PRESET_TOP_WIDE)
 	add_child(head)
+	var outer = HBoxContainer.new()
+	outer.add_theme_constant_override('separation', 9)
+	head.add_child(outer)
+	# level medal
+	var medal = PanelContainer.new()
+	var ms = sb(Color('#2a1f66'), 30, 0, Color('#ffd23f'), 3)
+	ms.content_margin_left = 0; ms.content_margin_right = 0
+	medal.add_theme_stylebox_override('panel', ms)
+	medal.custom_minimum_size = Vector2(58, 58)
+	medal.size_flags_vertical = SIZE_SHRINK_CENTER
+	var mv = VBoxContainer.new()
+	mv.alignment = BoxContainer.ALIGNMENT_CENTER
+	mv.add_theme_constant_override('separation', -6)
+	medal.add_child(mv)
+	for part in [['LV', 10, '#8fe8ff'], ['', 22, '#ffffff']]:
+		var l = label(part[0], part[1], Color(part[2]))
+		l.autowrap_mode = TextServer.AUTOWRAP_OFF
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		mv.add_child(l)
+		lbl_lv = l
+	outer.add_child(medal)
 	var v = VBoxContainer.new()
 	v.add_theme_constant_override('separation', 4)
-	head.add_child(v)
+	v.size_flags_horizontal = SIZE_EXPAND_FILL
+	outer.add_child(v)
 	var row = HBoxContainer.new()
+	row.add_theme_constant_override('separation', 5)
 	v.add_child(row)
-	var mk = func(prefix: String) -> Label:
-		var l = label(prefix, 14, Color('#ffd866'))
+	var mk = func() -> Label:
+		var chip = PanelContainer.new()
+		chip.add_theme_stylebox_override('panel', sb(Color(0, 0, 0, .35), 11, 1))
+		chip.size_flags_horizontal = SIZE_EXPAND_FILL
+		var l = label('', 13, Color('#ffd866'))
 		l.autowrap_mode = TextServer.AUTOWRAP_OFF
-		l.size_flags_horizontal = SIZE_EXPAND_FILL
-		row.add_child(l)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		chip.add_child(l)
+		row.add_child(chip)
 		return l
-	lbl_lv = mk.call(''); lbl_gold = mk.call(''); lbl_stone = mk.call(''); lbl_tk = mk.call('')
+	lbl_gold = mk.call(); lbl_stone = mk.call(); lbl_tk = mk.call()
 	snd_btn = btn('🔊', func():
 		Sfx.mute = not Sfx.mute
 		snd_btn.text = '🔇' if Sfx.mute else '🔊')
@@ -173,11 +202,11 @@ func _build_header() -> void:
 	row.add_child(snd_btn)
 	for pair in [['#e8375f', 'hp'], ['#9a5cf0', 'xp']]:
 		var holder = Control.new()
-		holder.custom_minimum_size = Vector2(0, 15)
+		holder.custom_minimum_size = Vector2(0, 17 if pair[1] == 'hp' else 12)
 		var b = bar(Color(pair[0]))
 		b.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 		holder.add_child(b)
-		var t = label('', 11, Color.WHITE)
+		var t = label('', 12 if pair[1] == 'hp' else 9, Color.WHITE)
 		t.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -193,7 +222,9 @@ func _build_header() -> void:
 	quest_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
 	var qp = PanelContainer.new()
 	quest_box = qp
-	qp.add_theme_stylebox_override('panel', sb(Color('#10173acc'), 10, 4))
+	var qs = sb(Color('#161142d0'), 10, 4)
+	qs.border_width_left = 4; qs.border_color = Color('#ffd23f')
+	qp.add_theme_stylebox_override('panel', qs)
 	qp.add_child(quest_lbl)
 	qp.position = Vector2(8, 88)
 	qp.mouse_filter = MOUSE_FILTER_IGNORE
@@ -211,8 +242,10 @@ func _build_header() -> void:
 func _build_footer() -> void:
 	foot_panel = PanelContainer.new()
 	var s = StyleBoxFlat.new()
-	s.bg_color = Color.WHITE
-	s.content_margin_left = 5; s.content_margin_right = 5; s.content_margin_top = 8; s.content_margin_bottom = 8
+	s.bg_color = Color('#161142f2')
+	s.corner_radius_top_left = 16; s.corner_radius_top_right = 16
+	s.border_width_top = 2; s.border_color = Color('#8fe8ff66')
+	s.content_margin_left = 6; s.content_margin_right = 6; s.content_margin_top = 7; s.content_margin_bottom = 6
 	foot_panel.add_theme_stylebox_override('panel', s)
 	foot_panel.set_anchors_and_offsets_preset(PRESET_BOTTOM_WIDE)
 	foot_panel.grow_vertical = GROW_DIRECTION_BEGIN
@@ -220,13 +253,75 @@ func _build_footer() -> void:
 	var row = HBoxContainer.new()
 	row.add_theme_constant_override('separation', 5)
 	foot_panel.add_child(row)
-	for k in [['bag', 'กระเป๋า', open_bag], ['stat', 'ตัวละคร', open_stat], ['skill', 'สกิล', open_skills], ['map', 'แผนที่', open_map], ['gacha', '🎰 กาชา', open_gacha]]:
-		var b = btn(k[1], k[2])
+	for k in [['bag', '🎒', 'กระเป๋า', open_bag], ['stat', '🧑', 'ตัวละคร', open_stat], ['skill', '✨', 'สกิล', open_skills], ['map', '🗺️', 'แผนที่', open_map], ['gacha', '🎰', 'กาชา', open_gacha]]:
+		var b = btn('', k[3])
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
-		b.add_theme_font_size_override('font_size', 13)
-		b.clip_text = true
+		b.custom_minimum_size = Vector2(0, 54)
+		style_btn(b, Color('#2c2470'), 12, Color('#5a50b0'), 1)
+		var col_ = VBoxContainer.new()
+		col_.alignment = BoxContainer.ALIGNMENT_CENTER
+		col_.add_theme_constant_override('separation', -3)
+		col_.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		col_.mouse_filter = MOUSE_FILTER_IGNORE
+		b.add_child(col_)
+		for part in [[k[1], 21], [k[2], 12]]:
+			var l = label(part[0], part[1], Color.WHITE)
+			l.autowrap_mode = TextServer.AUTOWRAP_OFF
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			col_.add_child(l)
 		row.add_child(b)
-		foot[k[0]] = b
+		foot[k[0]] = _badge(b, Color('#e8375f'))
+
+## a small pill on the top-right corner of a button; empty text hides it
+func _badge(host: Control, color: Color) -> Label:
+	var l = label('', 11, Color.WHITE)
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var s = sb(color, 9, 0, Color.WHITE, 1)
+	s.content_margin_left = 5; s.content_margin_right = 5
+	l.add_theme_stylebox_override('normal', s)
+	l.set_anchors_preset(PRESET_TOP_RIGHT)
+	l.grow_horizontal = GROW_DIRECTION_BEGIN
+	l.offset_left = 3; l.offset_right = 3; l.offset_top = -5
+	l.visible = false
+	host.add_child(l)
+	return l
+
+func _set_badge(l: Label, t: String, color = null) -> void:
+	l.visible = t != ''
+	if l.text == t:
+		return
+	l.text = t
+	l.reset_size()
+	l.offset_right = 3; l.offset_left = 3 - l.get_minimum_size().x
+	if color != null:
+		var s: StyleBoxFlat = l.get_theme_stylebox('normal')
+		s.bg_color = Color(color)
+
+## darkens a skill button by the share of its cooldown that is left, like a clock
+class CooldownVeil extends Control:
+	var frac = 0.0
+	var total = 0.0
+	func set_frac(f: float) -> void:
+		if absf(f - frac) > .001:
+			frac = f
+			queue_redraw()
+	func _draw() -> void:
+		if frac <= 0:
+			return
+		var c = size / 2
+		var r = size.x / 2 - 3
+		var dark = Color(0, 0, 0, .45)
+		if frac >= .999:
+			draw_circle(c, r, dark, true, -1.0, true)
+			return
+		var pts = PackedVector2Array([c])
+		var a0 = -PI / 2 + TAU * (1 - frac)
+		var n = max(2, int(32 * frac))
+		for i in n + 1:
+			var a = lerpf(a0, TAU - PI / 2, i / float(n))
+			pts.append(c + Vector2(cos(a), sin(a)) * r)
+		draw_colored_polygon(pts, dark)
 
 func _build_pad() -> void:
 	pad = HBoxContainer.new()
@@ -247,15 +342,23 @@ func _build_pad() -> void:
 
 func _round_btn(t: String, cb: Callable) -> Button:
 	var b = btn(t, cb)
-	b.custom_minimum_size = Vector2(56, 56)
-	b.add_theme_font_size_override('font_size', 22)
-	style_btn(b, Color('#2a1f66'), 28, Color('#8fe8ff'), 3)
+	b.custom_minimum_size = Vector2(60, 60)
+	b.add_theme_font_size_override('font_size', 26)
+	style_btn(b, Color('#2a1f66'), 30, Color('#8fe8ff'), 3)
+	var veil = CooldownVeil.new()
+	veil.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	veil.mouse_filter = MOUSE_FILTER_IGNORE
+	veil.name = 'veil'
+	b.add_child(veil)
+	# the number sits low so the skill icon stays readable above it
 	var cd = label('', 15, Color.WHITE)
+	cd.autowrap_mode = TextServer.AUTOWRAP_OFF
 	cd.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	cd.offset_bottom = 3
 	cd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cd.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var cs = sb(Color(0, 0, 0, .7), 28, 0)
-	cd.add_theme_stylebox_override('normal', cs)
+	cd.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	cd.add_theme_constant_override('outline_size', 6)
+	cd.add_theme_color_override('font_outline_color', Color('#10173a'))
 	cd.visible = false
 	cd.name = 'cd'
 	b.add_child(cd)
@@ -373,13 +476,13 @@ func _process(dt: float) -> void:
 	quest_box.position = Vector2(left, head.offset_top + head.size.y + 6)
 	if fps_lbl != null:
 		fps_lbl.get_parent().position = Vector2(left, quest_box.position.y + quest_box.size.y + 6)
-	pad.position = Vector2(col.y - pad.size.x - 8, size.y - pad.size.y - 66)
+	pad.position = Vector2(col.y - pad.size.x - 8, size.y - pad.size.y - foot_panel.size.y - 10)
 	auto_btn.position = Vector2(col.y - auto_btn.size.x - 8, pad.position.y - auto_btn.size.y - 8)
 
 func hud() -> void:
 	var S: Dictionary = G.S
 	var s = G.stats()
-	lbl_lv.text = 'Lv %d' % S.lv
+	lbl_lv.text = str(S.lv)
 	lbl_gold.text = '🪙 %d' % S.gold
 	lbl_stone.text = '💠 %d' % S.stone
 	lbl_tk.text = '🎟️ %d' % S.tk
@@ -403,17 +506,22 @@ func hud() -> void:
 		var b: Button = pair[1]
 		var cd: Label = b.get_node('cd')
 		var lock: bool = not G.sk_open(i)
-		b.modulate.a = .45 if lock else 1.0
-		cd.visible = lock or W.H.cd[i] > 0
-		cd.text = ('🎖️' if S.lv >= Data.SKILLS[i].lv else 'Lv%d' % Data.SKILLS[i].lv) if lock else str(ceili(W.H.cd[i]))
-	pot_btn.text = '🧪%d' % S.pot
-	pot_btn.add_theme_font_size_override('font_size', 16)
+		b.modulate.a = .6 if lock else 1.0
+		var veil: CooldownVeil = b.get_node('veil')
+		var left_cd: float = W.H.cd[i]
+		veil.total = max(veil.total, left_cd) if left_cd > 0 else 0.0
+		veil.set_frac(1.0 if lock else left_cd / veil.total if left_cd > 0 else 0.0)
+		cd.visible = lock or left_cd > 0
+		cd.text = ('🎖️' if S.lv >= Data.SKILLS[i].lv else 'Lv%d' % Data.SKILLS[i].lv) if lock else str(ceili(left_cd))
+	if pot_count == null:
+		pot_count = _badge(pot_btn, Color('#e8375f'))
+	_set_badge(pot_count, str(S.pot))
 	auto_btn.text = 'ออโต้ ✓' if S.auto else 'ออโต้'
 	style_btn(auto_btn, Color('#12a150') if S.auto else Color('#5b6b8c'), 22)
 	var p = G.sk_pts()
-	foot.skill.text = 'สกิล (%d)' % p if p > 0 else 'สกิล'
-	foot.stat.text = ('🎖️ ' if G.can_advance() else '') + ('ตัวละคร (%d)' % S.pts if S.pts else 'ตัวละคร')
-	foot.bag.text = 'กระเป๋า ▲' if S.bag.any(func(it): return G.is_better(it)) else 'กระเป๋า'
+	_set_badge(foot.skill, str(p) if p > 0 else '')
+	_set_badge(foot.stat, ('🎖️' if G.can_advance() else '') + (str(S.pts) if S.pts else ''))
+	_set_badge(foot.bag, '▲' if S.bag.any(func(it): return G.is_better(it)) else '', '#12a150')
 
 func show_toast(t: String, c: Color) -> void:
 	toast_lbl.text = t
