@@ -132,7 +132,18 @@ func _self_test() -> void:
 		W.skill(i)
 	await get_tree().create_timer(.25).timeout
 	await shot.call('skills_fx')
+	for i in 8: # one piece for every slot, some worn and some left in the bag
+		var it = G.make_item(12, i % 4)
+		it.s = Data.SLOT_ORDER[i]
+		G.S.bag.append(it)
+		if i in [1, 3, 5, 6]:
+			G.equip(it.id)
 	ui.open_bag(); await shot.call('bag')
+	await get_tree().process_frame
+	ui.sheet_scroll.scroll_vertical = 320; await shot.call('bag_list')
+	ui._set_filter('f'); await shot.call('bag_boots')
+	ui._set_filter('')
+	G.equip_best(); await shot.call('bag_best')
 	ui.show_item(G.S.eq.w.id); ui._forge(G.S.eq.w.id)
 	await get_tree().create_timer(1.4).timeout
 	await shot.call('forge')

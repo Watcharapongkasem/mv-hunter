@@ -247,7 +247,7 @@ static func staff(p: Painter, it: Dictionary, t: float) -> void:
 	_wfx_front(p, L, pt, t)
 
 # ---------- swordsman body; origin at the feet ----------
-static func body(p: Painter, a, t: float, moving: bool, flash: bool) -> void:
+static func body(p: Painter, a, t: float, moving: bool, flash: bool, helm = null, gloves = null, boots = null) -> void:
 	var r: int = a.r if a else 0
 	var v: int = int(a.id) % 3 if a else 0
 	var cl: Array = Data.CLOTH[r][v] if a else ['#cbd5e1', '#64748b', '#475569', '#161017']
@@ -284,6 +284,13 @@ static func body(p: Painter, a, t: float, moving: bool, flash: bool) -> void:
 		var x: float = s * 4 - s * leg
 		p.line([[s * 3, -8], [x, 0]], W_.call(bodyc if r >= 2 else '#17224a'), 3.6)
 		p.line([[x, -1], [x + 1.8, 0]], boot, 3.6)
+		if boots != null:
+			var bc: Array = wcols(boots)
+			var top: float = lerpf(s * 3, x, .4)
+			p.line([[top, -5], [x, -.5]], W_.call(bc[0]), 5.2)
+			p.line([[x - .5, -.5], [x + 3.2, 0]], W_.call(bc[0]), 4.8)
+			p.line([[x - 2, 2], [x + 5, 2]], bc[2], 1.4)
+			p.line([[top - 2.8, -5.5], [top + 2.8, -5.5]], GUARD[boots.r], 1.8)
 	if v == 2:
 		p.tri([[-7, -20], [-3.5, -21.2], [0, -21.5], [3.5, -21.2], [7, -20], [10, -4], [-10, -4]], W_.call(bodyc))
 	else:
@@ -314,10 +321,16 @@ static func body(p: Painter, a, t: float, moving: bool, flash: bool) -> void:
 	p.line([[-7, -10.5], [7, -10.5]], trim, 2)
 	if r >= 2:
 		p.oval(0, -10.5, 2.2, 2.2, '#7ff5ff')
+	if gloves != null:
+		var gx: float = -10 - sway * .4
+		p.line([[-6, -18], [gx, -12]], W_.call(bodyc), 3.4)
+		_glove(p, gloves, gx - .5, -10.5, W_.call(wcols(gloves)[0]))
 	p.oval(0, -28, 8.5, 8.5, W_.call('#f1c29a'))
 	p.oval(-3.5, -24.5, 1.8, 1.1, '#ff9a8a66') # cheek
 	p.arc_fill(0, -30, 9, 3.05, 6.35, hair)
-	if r == 0:
+	if helm != null:
+		_helmet(p, helm, W_.call(wcols(helm)[0]))
+	elif r == 0:
 		p.tri([[-8, -31], [-14, -35], [-6, -37]], hair)
 		p.line([[-8.5, -33], [8.5, -33]], trim if v == 2 else cape, 2)
 		if v == 1:
@@ -344,8 +357,9 @@ static func body(p: Painter, a, t: float, moving: bool, flash: bool) -> void:
 	p.oval(2, -27.5, 1.2, 1.7, eye); p.oval(6, -27.5, 1.2, 1.7, eye)
 	p.oval(2.4, -28.2, .45, .45, '#fff'); p.oval(6.4, -28.2, .45, .45, '#fff')
 	if r == 3:
-		p.ellipse_line(0, -45 + sin(t * 3), 7, 2.4, trim, 1.5)
-		p.glow(0, -45, 10, trim, .5)
+		var halo: float = -45.0 if helm == null else -52.0 # clear of the helmet
+		p.ellipse_line(0, halo + sin(t * 3), 7, 2.4, trim, 1.5)
+		p.glow(0, halo, 10, trim, .5)
 	if pt >= 2:
 		var a0 = p.alpha
 		for i in pt * 2:
@@ -356,6 +370,36 @@ static func body(p: Painter, a, t: float, moving: bool, flash: bool) -> void:
 	elif pt:
 		var q = fm(t * .8)
 		p.star(-5 + q * 10, -20 + q * 12, sin(q * 3.14) * 2.5, '#fff')
+
+## helmet on the hero's head (centre 0,-28), same colours and shape as its bag picture
+static func _helmet(p: Painter, it: Dictionary, b: String) -> void:
+	var r: int = it.r
+	var v: int = int(it.id) % 3
+	var e: String = wcols(it)[1]
+	var trim: String = GUARD[r]
+	var gem: String = GEM[r] if r else e
+	if r >= 2: # plume
+		p.tri([[-3, -40], [-1 + v, -47 - r], [4, -40]], gem)
+	if r == 3: # horns
+		for s in [-1, 1]:
+			p.tri([[s * 7, -37], [s * 15, -46], [s * 3, -41]], trim)
+	p.arc_fill(0, -31.5, 10.5, PI, TAU, b)
+	p.arc(0, -31.5, 7.5, 3.6, 4.5, e, 1.4)
+	if v == 0: # cheek guard
+		p.tri([[-10.5, -31], [-9, -23], [-5, -31]], b)
+	elif v == 1: # peak
+		p.tri([[7, -33], [15.5, -30], [7, -30]], trim)
+	else: # centre ridge
+		p.line([[0, -42], [0, -32]], trim, 2)
+	p.line([[-11, -31.5], [11, -31.5]], trim, 2.4)
+	p.oval(2, -35.5, 1.7, 1.7, gem)
+
+## one gloved fist with its cuff above
+static func _glove(p: Painter, it: Dictionary, x: float, y: float, c: String) -> void:
+	p.oval(x, y, 3.4, 3.4, c)
+	p.line([[x - 3, y - 3], [x + 3, y - 3]], GUARD[it.r], 1.8)
+	if it.r:
+		p.oval(x, y, 1.1, 1.1, GEM[it.r])
 
 # ---------- the hero, at the origin ----------
 static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool, behind: bool) -> void:
@@ -390,7 +434,7 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 	p.translate(0, -bob)
 	p.scale(cos(H.spin * 32) if H.spin > 0 else H.face, 1)
 	var hfi = int(fposmod(T, TAU) / TAU * HERO_FRAMES)
-	p.replay(_hero_body(p, S.eq.a, H.moving, hfi))
+	p.replay(_hero_body(p, S.eq, H.moving, hfi))
 	var sw: float = 1 - H.swing / .22 if H.swing > 0 else 0.0
 	var ang = -2 + sw * 3.2 if H.swing > 0 else -.75
 	p.translate(7, -15)
@@ -403,7 +447,7 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 		else:
 			p.translate(3 * kick, -2 * kick)
 			p.rotate(-1.25 + kick * .6)
-		_held_weapon(p, w, T, job)
+		_held_weapon(p, w, T, job, S.eq.g)
 		p.restore()
 		_hero_label(p, S, w, pt, job)
 		return
@@ -417,15 +461,22 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 			p.arc(0, 0, R + 8, -1.8, ang, '#ff6a1f' if pt == 4 else '#ff5ad0', 3)
 		p.alpha = a0
 	p.rotate(ang)
-	_held_weapon(p, w, T, job)
+	_held_weapon(p, w, T, job, S.eq.g)
 	p.restore()
 	_hero_label(p, S, w, pt, job)
 
 ## the weapon and the hand holding it, outlined like the body (rebuilt every frame: only the hero)
-static func _held_weapon(p: Painter, w: Dictionary, T: float, job: String) -> void:
+static func _held_weapon(p: Painter, w: Dictionary, T: float, job: String, gloves = null) -> void:
 	p.replay(Painter.outline(p.record(func():
 		weapon(p, w, T, job)
-		p.oval(0, 0, 3, 3, '#f1c29a')), 1.0))
+		hand(p, gloves)), 1.0))
+
+## the hand on the weapon, bare or gloved
+static func hand(p: Painter, gloves) -> void:
+	if gloves == null:
+		p.oval(0, 0, 3, 3, '#f1c29a')
+	else:
+		_glove(p, gloves, 0, 0, wcols(gloves)[0])
 
 static func _hero_label(p: Painter, S: Dictionary, w: Dictionary, pt: int, job: String) -> void:
 	var tr := int(S.get('tier', 0))
@@ -448,7 +499,7 @@ static func gear(p: Painter, it: Dictionary, t: float) -> void:
 		p.restore()
 	elif it.s == 'a':
 		p.save(); p.translate(0, 21); body(p, it, t, false, false); p.restore()
-	else:
+	elif it.s == 'r':
 		var c: String = ['#c9ced6', '#d98a4a', '#ffd23f', '#ffb020'][it.r]
 		var gem: String = [['#64748b', '#ef4444', '#22c55e'], ['#38bdf8', '#fb7185', '#a3e635'], ['#a855f7', '#f97316', '#06b6d4'], ['#fff', '#ff2d55', '#22d3ee']][it.r][int(it.id) % 3]
 		if pt >= 2:
@@ -462,6 +513,94 @@ static func gear(p: Painter, it: Dictionary, t: float) -> void:
 		for i in pt * 2:
 			var g = t * 1.5 + i * TAU / (pt * 2)
 			p.star(cos(g) * 18, sin(g) * 15, 1.2 + pt * .4, Data.AURA[pt])
+
+	else:
+		_wear(p, it, t)
+
+## helmet, gloves, belt, boots and necklace: coloured by level material and rarity
+static func _wear(p: Painter, it: Dictionary, t: float) -> void:
+	var r: int = it.r
+	var v: int = int(it.id) % 3
+	var pt = Data.tier(it.plus)
+	var cols: Array = wcols(it)
+	var b: String = cols[0]; var e: String = cols[1]; var g: String = cols[2]
+	var trim: String = GUARD[r]
+	var gem: String = GEM[r] if r else e
+	if pt >= 2:
+		p.glow(0, 0, 22 + sin(t * 6) * 2, Data.AURA[pt], .6)
+	match it.s:
+		'h':
+			if r >= 2: # plume
+				p.tri([[-4, -9], [-1 + v, -19 - r], [4, -9]], gem)
+			if r == 3: # horns
+				for s in [-1, 1]:
+					p.tri([[s * 9, -5], [s * 17, -17], [s * 5, -10]], trim)
+			p.arc_fill(0, 2, 13, PI, TAU, b)
+			p.arc(0, 2, 9, 3.5, 4.5, e, 1.6)
+			p.round_rect(-15, 1, 30, 5, 2, trim)
+			if v == 0: # cheek guards
+				for s in [-1, 1]:
+					p.tri([[s * 13, 5], [s * 12, 13], [s * 6, 5]], b)
+			elif v == 1: # peak
+				p.tri([[8, 3], [19, 7], [8, 7]], g)
+			else: # centre ridge
+				p.line([[0, -11], [0, 1]], trim, 2.4)
+			p.oval(0, -3, 2.2, 2.2, gem)
+		'g':
+			for s in [-1, 1]:
+				p.save(); p.translate(s * 8, 0); p.rotate(s * .2)
+				for i in 3:
+					p.line([[-4 + i * 4, -3], [-4 + i * 4, -11 + absi(i - 1) * 2]], b, 3.6)
+				p.line([[-s * 4, 1], [-s * 9, -4]], b, 3.6)
+				p.round_rect(-6, -5, 12, 12, 3, b)
+				p.round_rect(-6.5, 7, 13, 6, 1.5, trim)
+				p.line([[-4, -2], [4, -2]], e, 1.2)
+				if r:
+					p.oval(0, 2, 2, 2, gem)
+				p.restore()
+		'b':
+			p.round_rect(-18, -5, 36, 10, 3, g)
+			p.line([[-17, -3], [17, -3]], b, 1.4)
+			p.line([[-17, 3], [17, 3]], b, 1.4)
+			for x in [-13, 13]:
+				p.oval(x, 0, 1.7, 1.7, e)
+			p.round_rect(-8, -8, 16, 16, 3 if v == 0 else 7, trim)
+			p.round_rect(-5, -5, 10, 10, 2 if v == 0 else 5, b)
+			p.oval(0, 0, 2.8, 2.8, gem)
+			if r >= 2:
+				for s in [-1, 1]:
+					p.tri([[s * 6, 5], [s * 10, 15], [s * 2, 8]], trim)
+		'f':
+			for q in [[-5, -4, .8], [3, 3, 1.0]]: # the far boot is smaller and higher
+				p.save(); p.translate(q[0], q[1]); p.scale(q[2], q[2])
+				p.round_rect(-9, -11, 10, 17, 2, b)
+				p.round_rect(-9, 0, 20, 8, 4, b)
+				p.round_rect(-9.5, 7, 21, 3.5, 1.5, g)
+				p.round_rect(-10, -13, 12, 4, 1.5, trim)
+				p.line([[-5, -5], [0, -3]], e, 1.2)
+				p.line([[-5, -1], [0, 1]], e, 1.2)
+				if r >= 2: # little wing
+					p.tri([[-8, -4], [-18, -11], [-9, 1]], '#ffffffdd')
+				if r:
+					p.oval(5, 3, 1.8, 1.8, gem)
+				p.restore()
+		'n':
+			p.ellipse_line(0, -6, 12, 11, trim, 1.8, -.35, PI + .35)
+			for i in 5:
+				var a = .35 + i * (PI - .7) / 4.0
+				p.oval(cos(a) * 12, -6 + sin(a) * 11, 1.6, 1.6, e)
+			if v == 1: # fang
+				p.tri([[-4, 5], [4, 5], [0, 18 + r]], '#f4f1e4')
+				p.round_rect(-4.5, 3, 9, 4, 1.5, trim)
+			else: # gem pendant
+				var s: float = 4.5 + r * .8
+				p.tri([[0, 3], [s, 3 + s], [0, 5 + s * 2], [-s, 3 + s]], b if r == 0 else gem)
+				p.tri([[0, 5], [s * .45, 3 + s], [0, 3 + s]], '#ffffffaa')
+	if r == 3:
+		p.star(11, -11, 2.5 + sin(t * 4), '#fff')
+	for i in pt * 2:
+		var a = t * 1.5 + i * TAU / (pt * 2)
+		p.star(cos(a) * 18, sin(a) * 15, 1.2 + pt * .4, Data.AURA[pt])
 
 # ---------- monsters ----------
 static func eyes(p: Painter, x: float, y: float, c := '#ffe14a', r := 1.5, gap := 4.0) -> void:
@@ -788,16 +927,35 @@ static func _mon_body(p: Painter, type: String, v: int, g: int, moving: bool, fi
 static func _armor_key(a) -> String:
 	return 'none' if a == null else '%d|%d|%d' % [a.r, int(a.id) % 3, Data.tier(a.plus)]
 
-static func _hero_body(p: Painter, a, moving: bool, fi: int) -> Array:
-	var ak = _armor_key(a)
-	var key = 'h|%s|%d|%d' % [ak, int(moving), fi]
+## everything about the worn pieces that changes how the body looks
+static func _look_key(eq: Dictionary) -> String:
+	var k = _armor_key(eq.a)
+	for s in ['h', 'g', 'f']:
+		var it = eq[s]
+		k += '|-' if it == null else '|%d.%d.%d' % [it.r, int(it.id) % 3, Data.mat(it.lv)]
+	return k
+
+static var _look = '' # the look whose hero frames are cached
+
+static func _hero_body(p: Painter, eq: Dictionary, moving: bool, fi: int) -> Array:
+	var lk = _look_key(eq)
+	if lk != _look:
+		_look = lk
+		_drop_hero_frames()
+		queue_hero(eq)
+	var key = 'h|%d|%d' % [int(moving), fi]
 	var ops = _body_cache.get(key)
 	if ops == null:
-		if not _queued.has('h|' + ak):
-			queue_hero(a)
-		ops = Painter.outline(p.record(func(): body(p, a, fi * TAU / HERO_FRAMES, moving, false)), 1.2)
+		ops = Painter.outline(p.record(func(): body(p, eq.a, fi * TAU / HERO_FRAMES, moving, false, eq.h, eq.g, eq.f)), 1.2)
 		_body_cache[key] = ops
 	return ops
+
+## the old outfit's frames would otherwise pile up with every change of equipment
+static func _drop_hero_frames() -> void:
+	for k in _body_cache.keys():
+		if k.begins_with('h|'):
+			_body_cache.erase(k)
+	_warm = _warm.filter(func(w): return w[0] != 'h')
 
 ## ask for every animation frame of a monster type/colour to be built ahead of time
 static func queue_monster(type: String, v: int, g := 0) -> void:
@@ -809,14 +967,11 @@ static func queue_monster(type: String, v: int, g := 0) -> void:
 		for moving in [true, false]:
 			_warm.append(['m', type, v, g, moving, fi])
 
-static func queue_hero(a) -> void:
-	var q = 'h|' + _armor_key(a)
-	if _queued.has(q):
-		return
-	_queued[q] = true
+static func queue_hero(eq: Dictionary) -> void:
+	var now = eq.duplicate() # the pieces worn at this moment
 	for fi in HERO_FRAMES:
 		for moving in [true, false]:
-			_warm.append(['h', a, moving, fi])
+			_warm.append(['h', now, moving, fi])
 
 ## build queued cache entries until budget_us microseconds are used
 static func warm_step(budget_us: int) -> void:

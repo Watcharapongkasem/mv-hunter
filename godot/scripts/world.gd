@@ -728,7 +728,7 @@ func update(dt: float) -> void:
 	var cdt: float = dt * (1 + G.buffed('cdr'))
 	for i in Data.SKILLS.size():
 		H.cd[i] = max(0, H.cd[i] - cdt)
-	var hv: float = 78 * (1 + G.buffed('mv'))
+	var hv: float = 78 * (1 + G.buffed('mv') + s.mv / 100.0)
 	H.potCd -= dt; H.wait -= dt; H.swing -= dt; H.spin -= dt; H.flash -= dt
 	H.moving = false
 	if dead_t > 0:

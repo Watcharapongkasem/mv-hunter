@@ -16,6 +16,7 @@ var snd_btn: Button
 var sheet: PanelContainer; var sheet_scroll: ScrollContainer; var sheet_body: VBoxContainer
 var sheet_tab = ''
 var sel_item = -1
+var bag_filter = '' # slot shown in the bag list, '' = all
 var picked = {}
 var armed = false
 var modal: Control; var card: VBoxContainer
@@ -647,7 +648,7 @@ class GearIcon extends Control:
 	func _draw() -> void:
 		p.begin(self)
 		p.translate(size.x / 2, size.y / 2 + (4 if it.s == 'a' else 0))
-		var z = zoom * (0.95 if it.s == 'a' else 1.25)
+		var z = zoom * (0.95 if it.s == 'a' else 1.25 if it.s in ['w', 'r'] else 1.15)
 		p.scale(z, z)
 		Art.gear(p, it, W.T if animate else .35)
 		p.end()
@@ -700,33 +701,145 @@ func grid(list: Array) -> GridContainer:
 	sheet_body.add_child(g)
 	return g
 
+## the hero as dressed now, in the middle of the equipment panel
+class HeroPreview extends Control:
+	var p = Painter.new()
+	func _process(_dt: float) -> void:
+		if is_visible_in_tree():
+			queue_redraw()
+	func _draw() -> void:
+		var t: float = W.T
+		var z: float = min(size.x / 62.0, size.y / 66.0)
+		p.begin(self)
+		p.translate(size.x / 2 - 5 * z, size.y - 8 * z)
+		p.scale(z, z)
+		p.oval(0, 0, 15, 5, '#0007')
+		p.ellipse_line(0, 0, 17, 6, Data.TIER_COL[G.tier()], 1.2)
+		Art.body(p, G.S.eq.a, t, false, false, G.S.eq.h, G.S.eq.g, G.S.eq.f)
+		var job: String = G.S.get('job', 'sword')
+		p.translate(7, -15)
+		if job == 'bow':
+			p.translate(5, 1); p.rotate(-.2)
+		else:
+			p.rotate(-1.25 if job == 'mage' else -.75)
+		Art.weapon(p, G.S.eq.w, t, job)
+		Art.hand(p, G.S.eq.g)
+		p.end()
+
+## one equipment slot: the worn item, or a faded picture of what goes there
+func slot_cell(k: String) -> Control:
+	var box = VBoxContainer.new()
+	box.add_theme_constant_override('separation', 0)
+	var it = G.S.eq[k]
+	var b: Button
+	if it != null:
+		var id: int = it.id
+		b = cell(it, func(): show_item(id))
+	else:
+		b = btn('', func(): _set_filter(k))
+		b.custom_minimum_size = Vector2(60, 64)
+		style_btn(b, Color('#141c44'), 10, Color('#45528c'), 2)
+		var ghost = gear_icon({id = 0, s = k, r = 0, lv = 1, plus = 0, af = []}, 40)
+		ghost.position = Vector2(10, 10)
+		ghost.modulate = Color(.6, .7, 1, .3)
+		b.add_child(ghost)
+	box.add_child(b)
+	var l = label(Data.SLOT[k].n, 10, Color('#aebbe8'))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(l)
+	return box
+
+## worn equipment on both sides of the hero, with the totals underneath
+func equip_panel() -> void:
+	var pc = PanelContainer.new()
+	pc.add_theme_stylebox_override('panel', sb(Color('#0e1433'), 14, 6))
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override('separation', 6)
+	pc.add_child(row)
+	var cols = []
+	for side in [['h', 'a', 'b', 'f'], ['w', 'g', 'n', 'r']]:
+		var v = VBoxContainer.new()
+		v.add_theme_constant_override('separation', 4)
+		for k in side:
+			v.add_child(slot_cell(k))
+		cols.append(v)
+	var mid = VBoxContainer.new()
+	mid.size_flags_horizontal = SIZE_EXPAND_FILL
+	var who = label('%s %s · Lv %d' % [G.job().ic, G.title(), G.S.lv], 13, Color(Data.TIER_COL[G.tier()]))
+	who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mid.add_child(who)
+	var hero = HeroPreview.new()
+	hero.size_flags_vertical = SIZE_EXPAND_FILL
+	hero.custom_minimum_size = Vector2(0, 140)
+	hero.clip_contents = true
+	mid.add_child(hero)
+	for key in Data.SETS:
+		var n = G.set_n(key)
+		if n > 0:
+			var d: Dictionary = Data.SETS[key]
+			var sl = label('◈ ชุด%s %d/3' % [d.n, mini(n, 3)], 11, Color(d.c))
+			sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			mid.add_child(sl)
+	var s = G.stats()
+	var g = GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override('h_separation', 4)
+	g.add_theme_constant_override('v_separation', 3)
+	for pair in [['โจมตี', str(s.atk)], ['ชีวิต', str(s.hp)], ['ป้องกัน', str(s.def)], ['คริ', '%d%%' % s.crit], ['ตีเร็ว', '%+d%%' % s.spd], ['เดินเร็ว', '+%d%%' % s.mv]]:
+		var l = label('%s %s' % pair, 11, Color.WHITE)
+		l.autowrap_mode = TextServer.AUTOWRAP_OFF
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.size_flags_horizontal = SIZE_EXPAND_FILL
+		l.add_theme_stylebox_override('normal', sb(Color(1, 1, 1, .09), 7, 1))
+		g.add_child(l)
+	mid.add_child(g)
+	row.add_child(cols[0])
+	row.add_child(mid)
+	row.add_child(cols[1])
+	sheet_body.add_child(pc)
+
+func _set_filter(k: String) -> void:
+	bag_filter = k
+	open_bag()
+
+## buttons that show one kind of equipment in the list
+func filter_tabs() -> void:
+	var g = GridContainer.new()
+	g.columns = 5
+	g.add_theme_constant_override('h_separation', 5)
+	g.add_theme_constant_override('v_separation', 5)
+	for k in [''] + Data.SLOT_ORDER:
+		var key: String = k
+		var list: Array = G.S.bag.filter(func(i): return key == '' or i.s == key)
+		var on: bool = bag_filter == key
+		var up: bool = key != '' and list.any(func(i): return G.is_better(i))
+		var b = btn('%s %d%s' % ['ทั้งหมด' if key == '' else Data.SLOT[key].n, list.size(), '▲' if up else ''], func(): _set_filter(key))
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		style_btn(b, BLUE if on else Color('#1b2552'), 10, Color('#4dff8a') if up else Color('#45528c'), 2)
+		for sn in ['normal', 'hover', 'pressed']:
+			var box: StyleBoxFlat = b.get_theme_stylebox(sn)
+			box.content_margin_left = 2; box.content_margin_right = 2
+		b.add_theme_font_size_override('font_size', 11)
+		g.add_child(b)
+	sheet_body.add_child(g)
+
 func open_bag() -> void:
 	var S: Dictionary = G.S
 	sheet_open('bag')
 	h3('กระเป๋า %d/%d' % [S.bag.size(), Data.BAG])
-	btns([btn('☑️ เลือกย่อยหลายชิ้น', open_pick, false, '#d6204a')])
-	para('สวมอยู่')
-	var eq = []
-	for k in ['w', 'a', 'r']:
-		var it = S.eq[k]
-		if it != null:
-			var id: int = it.id
-			eq.append(cell(it, func(): show_item(id)))
-		else:
-			var b = btn('%s\nว่าง' % Data.SLOT[k].ic, func(): pass, false, '#1b2552')
-			b.custom_minimum_size = Vector2(60, 64)
-			b.add_theme_font_size_override('font_size', 12)
-			eq.append(b)
-	grid(eq)
+	equip_panel()
+	btns([btn('⚡ ใส่ของดีที่สุด', G.equip_best, not S.bag.any(func(i): return G.is_better(i)), '#12a150'),
+		btn('☑️ เลือกย่อยหลายชิ้น', open_pick, false, '#d6204a')])
+	filter_tabs()
 	para('ในกระเป๋า (▲ = ดีกว่าที่ใส่)')
-	var list: Array = S.bag.duplicate()
+	var list: Array = S.bag.filter(func(i): return bag_filter == '' or i.s == bag_filter)
 	list.sort_custom(func(a, b): return G.power(a) > G.power(b))
 	var cells = []
 	for it in list:
 		var id: int = it.id
 		cells.append(cell(it, func(): show_item(id)))
 	if cells.is_empty():
-		para('ยังไม่มีของ')
+		para('ยังไม่มีของ' if bag_filter == '' else 'ยังไม่มี%sในกระเป๋า' % Data.SLOT[bag_filter].n)
 	else:
 		grid(cells)
 	btns([btn('ย่อยของขาวและฟ้า', G.salv_all),
@@ -750,7 +863,7 @@ func show_item(id: int, msg := '') -> void:
 	if it.has('set'):
 		var d: Dictionary = Data.SETS[it.set]
 		var n = G.set_n(it.set)
-		t += '\n[color=%s][b]◈ ชุด%s[/b] · ใส่อยู่ %d/3[/color]\n%s 2 ชิ้น: %s\n%s 3 ชิ้น: %s' % [Color(d.c).darkened(.35).to_html(false), d.n, n, '✅' if n >= 2 else '▫️', d.t2, '✅' if n >= 3 else '▫️', d.t3]
+		t += '\n[color=%s][b]◈ ชุด%s[/b] · ใส่อยู่ %d/3[/color]\n%s 2 ชิ้น: %s\n%s 3 ชิ้น: %s' % [Color(d.c).darkened(.35).to_html(false), d.n, mini(n, 3), '✅' if n >= 2 else '▫️', d.t2, '✅' if n >= 3 else '▫️', d.t3]
 	if not G.is_eq(it) and cur != null:
 		t += '\n[color=#667788][font_size=12]ที่ใส่อยู่: %s · %s[/font_size][/color]' % [G.iname(cur), G.stat1(cur)]
 	stat_box(t)
@@ -996,7 +1109,7 @@ func open_stat() -> void:
 		var n = G.set_n(k)
 		if n > 0:
 			var d: Dictionary = Data.SETS[k]
-			sets.append('[color=%s]◈ ชุด%s %d/3[/color]\n%s 2 ชิ้น: %s\n%s 3 ชิ้น: %s' % [Color(d.c).darkened(.35).to_html(false), d.n, n, '✅' if n >= 2 else '▫️', d.t2, '✅' if n >= 3 else '▫️', d.t3])
+			sets.append('[color=%s]◈ ชุด%s %d/3[/color]\n%s 2 ชิ้น: %s\n%s 3 ชิ้น: %s' % [Color(d.c).darkened(.35).to_html(false), d.n, mini(n, 3), '✅' if n >= 2 else '▫️', d.t2, '✅' if n >= 3 else '▫️', d.t3])
 	if not sets.is_empty():
 		stat_box('\n'.join(sets))
 	stat_box('พลังโจมตี [b]%d[/b] · พลังชีวิต [b]%d[/b]\nคริติคอล [b]%d%%[/b] · ความเร็วตี [b]%+d%%[/b]\nป้องกัน [b]%d[/b] (ลดดาเมจ %d%%) · ดูดเลือด [b]%s%%[/b]' % [s.atk, s.hp, s.crit, s.spd, s.def, round(G.reduction(s.def) * 100), str(snappedf(s.leech, .1))])

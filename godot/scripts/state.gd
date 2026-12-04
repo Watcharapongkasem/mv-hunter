@@ -21,7 +21,7 @@ func _ready() -> void:
 
 func fresh(job := 'sword') -> Dictionary:
 	return {lv = 1, xp = 0, pts = 0, str = 0, vit = 0, agi = 0, gold = 100, stone = 3, pot = 10,
-		eq = {w = {id = 1, s = 'w', r = 0, lv = 1, plus = 0, af = []}, a = null, r = null},
+		eq = {w = {id = 1, s = 'w', r = 0, lv = 1, plus = 0, af = []}, h = null, a = null, g = null, b = null, f = null, n = null, r = null},
 		bag = [], uid = 2, kills = 0, boss = 0, q = 0, auto = true, salv = 0, zone = 0, wins = 0, tk = 10,
 		pets = {}, pet = null, pity = 0, dun = {}, sk = {}, slots = [0, 1, 2, 3], job = job, tier = 0}
 
@@ -162,7 +162,8 @@ func load_save(job: String) -> Dictionary:
 	# JSON turns every number into a float; put the ints back
 	for k in ['lv', 'xp', 'pts', 'str', 'vit', 'agi', 'gold', 'stone', 'pot', 'uid', 'kills', 'boss', 'q', 'salv', 'zone', 'wins', 'tk', 'pity', 'tier']:
 		s[k] = int(s[k])
-	for k in ['w', 'a', 'r']:
+	# older saves only have w, a, r: the other slots load as empty
+	for k in Data.SLOT_ORDER:
 		s.eq[k] = _item(s.eq.get(k))
 	if s.eq.w == null:
 		s.eq.w = fresh().eq.w
@@ -190,12 +191,21 @@ func base(it) -> int:
 	var k: float = Data.RAR[it.r].m * (1 + .12 * it.plus)
 	if it.s == 'w':
 		return int(round((8 + it.lv * 3.2) * k))
-	if it.s == 'a':
-		return int(round((30 + it.lv * 14) * k))
+	match it.s:
+		'a': return int(round((30 + it.lv * 14) * k))
+		'h': return int(round((15 + it.lv * 6) * k))
+		'b': return int(round((20 + it.lv * 8) * k))
+		'g': return int(round((2 + it.lv * .2) * k))
+		'f': return int(round((3 + it.lv * 1.2) * k))
+		'n': return int(round((3 + it.lv * 1.1) * k))
 	return int(round((3 + it.lv * .5) * k))
 
 func armor_def(it) -> int:
 	return int(round(base(it) * .3))
+
+## walking speed % that boots give on top of their defence
+func boot_mv(it) -> int:
+	return 4 + it.r * 3
 
 func reduction(def: float) -> float:
 	return min(.75, def / (def + 80 + S.lv * 8))
@@ -210,15 +220,19 @@ func stats() -> Dictionary:
 	var spd: float = S.agi * 2
 	var leech = 0.0
 	var def = 0.0
+	var mv = 0
 	for k in S.eq:
 		var it = S.eq[k]
 		if it == null:
 			continue
-		if k == 'w': atk += base(it)
-		if k == 'a':
-			hp += base(it)
-			def += armor_def(it)
-		if k == 'r': crit += base(it)
+		match Data.SLOT[k].stat:
+			'atk': atk += base(it)
+			'hp': hp += base(it)
+			'crit': crit += base(it)
+			'spd': spd += base(it)
+			'def': def += base(it)
+		if k == 'a' or k == 'h': def += armor_def(it)
+		if k == 'f': mv += boot_mv(it)
 		for a in it.af:
 			match a[0]:
 				'atk': atk += a[1]
@@ -248,11 +262,11 @@ func stats() -> Dictionary:
 	if H and H.rage > 0:
 		atk *= 1 + H.rageAtk
 		spd += 40
-	return {atk = int(round(atk)), hp = int(round(hp)), crit = min(75, int(round(crit))), spd = clampi(int(round(spd)), -50, 100), leech = leech, def = int(round(def))}
+	return {atk = int(round(atk)), hp = int(round(hp)), crit = min(75, int(round(crit))), spd = clampi(int(round(spd)), -50, 100), leech = leech, def = int(round(def)), mv = mv}
 
 func power(it) -> float:
 	var w = {atk = 1.0, hp = .15, crit = 1.6, spd = 1.0, leech = 3.0}
-	var s: float = base(it) * (.15 if it.s == 'a' else 1.6 if it.s == 'r' else 1.0)
+	var s: float = base(it) * {w = 1.0, h = .3, a = .15, g = 1.5, b = .15, f = 1.2, n = 1.0, r = 1.6}[it.s]
 	for a in it.af:
 		s += a[1] * w[a[0]]
 	return s
@@ -264,7 +278,7 @@ func iname(it) -> String:
 	var n: String
 	if it.has('set'):
 		# set pieces are named after their set, e.g. "ธนูยาวพญาวานร", "ชุดพญาวานร"
-		var noun: String = Data.WNOUN[S.get('job', 'sword')][variant(it)] if it.s == 'w' else 'ชุด' if it.s == 'a' else 'แหวน'
+		var noun: String = Data.WNOUN[S.get('job', 'sword')][variant(it)] if it.s == 'w' else 'ชุด' if it.s == 'a' else Data.SLOT[it.s].n
 		n = noun + Data.SETS[it.set].n
 	elif it.s == 'w':
 		# class weapon + material by item level, e.g. "ธนูยาวมรกต"
@@ -283,8 +297,8 @@ func make_item(lv: int, r = null, set_k := '') -> Dictionary:
 		r = 0 if x < .62 else 1 if x < .89 else 2 if x < .98 else 3
 	if set_k != '':
 		r = max(r, 2) # set pieces are always ล้ำค่า or better
-	var s: String = ['w', 'w', 'a', 'a', 'r'].pick_random()
-	var keys = Data.AFF.keys()
+	var s: String = Data.SLOT_DROP.pick_random()
+	var keys = Data.AFF_ROLL.duplicate()
 	keys.shuffle()
 	var per = {atk = 2 + lv * .9, hp = 10 + lv * 6, crit = 2 + lv * .3, spd = 4 + lv * .6, leech = 1 + lv * .25}
 	var af = []
@@ -298,13 +312,15 @@ func make_item(lv: int, r = null, set_k := '') -> Dictionary:
 
 func stat1(it) -> String:
 	var t = '%s +%d' % [Data.AFF[Data.SLOT[it.s].stat], base(it)]
-	if it.s == 'a':
+	if it.s == 'a' or it.s == 'h':
 		t += ' · ป้องกัน +%d' % armor_def(it)
+	if it.s == 'f':
+		t += ' · ความเร็วเดิน +%d%%' % boot_mv(it)
 	return t
 
 func is_better(it) -> bool:
 	var cur = S.eq[it.s]
-	return cur != null and cur.id != it.id and power(it) > power(cur)
+	return cur == null or (cur.id != it.id and power(it) > power(cur))
 
 # ---------- skills ----------
 func skl(i: int) -> int:
@@ -466,7 +482,7 @@ func is_eq(it) -> bool:
 	return S.eq[it.s] != null and S.eq[it.s].id == it.id
 
 func keep(it) -> bool:
-	return it.plus > 0 or (S.eq[it.s] != null and power(it) > power(S.eq[it.s]))
+	return it.plus > 0 or is_better(it)
 
 func equip(id: int) -> void:
 	for i in S.bag.size():
@@ -479,6 +495,20 @@ func equip(id: int) -> void:
 			W.H.hp = min(W.H.hp, stats().hp)
 			save(); changed.emit()
 			return
+
+## put on the strongest item of every slot
+func equip_best() -> void:
+	var n = 0
+	for s in Data.SLOT_ORDER:
+		var best = null
+		for it in S.bag:
+			if it.s == s and (best == null or power(it) > power(best)):
+				best = it
+		if best != null and is_better(best):
+			equip(best.id)
+			n += 1
+	if n:
+		W.toast('สวมของที่ดีกว่า %d ชิ้น' % n, '#7dff9a')
 
 func salv_one(id: int) -> void:
 	for i in S.bag.size():

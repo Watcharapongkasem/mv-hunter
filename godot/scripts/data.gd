@@ -86,12 +86,23 @@ const RAR := [
 	{n='ล้ำค่า', c='#ffd83d', m=1.6, a=2},
 	{n='ตำนาน', c='#ff8a1f', m=2.2, a=3},
 ]
+## equipment slots. stat = what the item's main number adds; names = item name by rarity
 const SLOT := {
 	w={n='อาวุธ', ic='🗡️', stat='atk'},
+	h={n='หมวก', ic='🧢', stat='hp', names=['หมวกแก๊ปโรงเรียน','หมวกเหล็กยาม','หมวกขุนพล','มงกุฎแก้ว']},
 	a={n='เกราะ', ic='🥋', stat='hp'},
+	g={n='ถุงมือ', ic='🧤', stat='spd', names=['ถุงมือผ้า','ถุงมือหนัง','ถุงมือเหล็กคราม','ถุงมือเทพอสนี']},
+	b={n='เข็มขัด', ic='🎗️', stat='hp', names=['เข็มขัดนักเรียน','เข็มขัดหนังหนา','เข็มขัดนักสู้','เข็มขัดราชัน']},
+	f={n='รองเท้า', ic='👟', stat='def', names=['รองเท้าผ้าใบ','รองเท้าสตั๊ด','รองเท้าบูทเหล็ก','รองเท้าเหยียบเมฆ']},
+	n={n='สร้อยคอ', ic='📿', stat='atk', names=['สร้อยเชือกถัก','สร้อยเงิน','สร้อยเขี้ยวหมาป่า','สร้อยเนตรแก้ว']},
 	r={n='แหวน', ic='💍', stat='crit', names=['แหวนยางรัด','แหวนทองแดง','แหวนตาแมว','แหวนจ่าฝูง']},
 }
-const AFF := {atk='พลังโจมตี', hp='พลังชีวิต', crit='คริติคอล %', spd='ความเร็วตี %', leech='ดูดเลือด %'}
+const SLOT_ORDER := ['w', 'h', 'a', 'g', 'b', 'f', 'n', 'r']
+## which slot a new item is for (weapons and armour drop more often)
+const SLOT_DROP := ['w', 'w', 'a', 'a', 'h', 'g', 'b', 'f', 'n', 'r']
+const AFF := {atk='พลังโจมตี', hp='พลังชีวิต', crit='คริติคอล %', spd='ความเร็วตี %', leech='ดูดเลือด %', def='ป้องกัน'}
+## random extra lines an item can roll
+const AFF_ROLL := ['atk', 'hp', 'crit', 'spd', 'leech']
 
 const SKILLS := [
 	{ic='🌀', n='ฟันวงกลม', cd=5, lv=1},
@@ -135,7 +146,7 @@ const JBUFF := {
 		{ic='🌀', n='เกราะธาตุ', dur=12, c='#8fe8ff', aura=.6, dr=.3}],
 }
 
-## item sets: wearing 2 pieces gives a stat, all 3 (weapon, armour, ring) a special effect.
+## item sets: wearing 2 pieces gives a stat, any 3 pieces a special effect.
 ## Each building drops its own set (key = its theme), the stadium boss drops 'monkey'.
 const SETS := {
 	'monkey': {n='พญาวานร', c='#ff8ad8', two={spd=15}, t2='ความเร็วตี +15%', t3='ตีปกติมีโอกาส 20% ตีซ้ำอีกครั้ง'},
