@@ -1,7 +1,7 @@
 extends Node2D
 ## Builds the scene: map, glow layers, Y-sorted actors, lighting, camera and the UI.
 
-const ZONE_TINT := [Color(0.9, 0.91, 0.96), Color(0.86, 0.84, 0.94), Color(0.78, 0.58, 0.68), Color(0.86, 0.86, 1.0)]
+const ZONE_TINT := [Color(0.9, 0.91, 0.96), Color(0.86, 0.84, 0.94), Color(0.78, 0.58, 0.68), Color(0.86, 0.86, 1.0), Color(1.0, 0.96, 0.9)]
 
 var world_map: WorldMap
 var windows: Node2D
@@ -13,7 +13,6 @@ var cam: Camera2D
 var zoom_mul = 1.0 # the self-test zooms in for close-up screenshots
 var tint: CanvasModulate
 var light: PointLight2D
-var hero: Node2D
 var ui: Control
 
 func _ready() -> void:
@@ -28,8 +27,11 @@ func _ready() -> void:
 	_make_xray()
 	glow = _fx('glow')
 	texts = _fx('text')
-	hero = _actor('hero')
+	for i in Data.JOB_ORDER.size():
+		_actor('hero', {i = i})
 	_actor('pet')
+	for k in Data.NPCS:
+		_actor('npc', {k = k})
 	tint = CanvasModulate.new()
 	tint.color = ZONE_TINT[0]
 	add_child(tint)
@@ -78,7 +80,8 @@ func _perf_test() -> void:
 	Engine.max_fps = 0
 	await get_tree().create_timer(.3).timeout
 	ui._start(true)
-	G.S.lv = 9
+	for h in G.S.heroes.values():
+		h.lv = 9
 	W.travel(1) # zone D: the busiest outdoor zone
 	await get_tree().create_timer(3).timeout
 	var tw = Time.get_ticks_msec()
@@ -120,18 +123,33 @@ func _self_test() -> void:
 	await get_tree().create_timer(.5).timeout
 	await shot.call('menu')
 	ui._start(true)
-	G.S.lv = 12; G.S.gold = 99999; G.S.stone = 999; G.S.tk = 30; G.S.pts = 5
+	for h in G.S.heroes.values():
+		h.lv = 12; h.pts = 5
+	G.S.gold = 99999; G.S.stone = 999; G.S.tk = 30
 	for i in 16: # weapons from Lv 1 to 38: every material step should look different
 		var it = G.make_item(1 + i * 5 / 2, i % 4)
 		if i < 12: it.s = 'w'
 		G.S.bag.append(it)
-	G.S.eq.w.plus = 9
+	G.C.eq.w.plus = 9
 	await get_tree().create_timer(6).timeout
 	await shot.call('zone_a')
 	for i in 8:
+		W.H.mp = 9999.0
 		W.skill(i)
 	await get_tree().create_timer(.25).timeout
 	await shot.call('skills_fx')
+	# mana: casting takes it, an empty bar refuses, a potion gives some back
+	W.H.mp = float(G.stats().mp)
+	W.H.cd[0] = 0.0
+	var m0: float = W.H.mp
+	var cast0: bool = W.skill(0)
+	print('mana max=', G.stats().mp, ' regen=', snappedf(G.stats().mregen, .1), ' skill0 cast=', cast0, ' spent=', m0 - W.H.mp, ' cost=', G.sk_mp(0))
+	W.H.mp = 0.0
+	W.H.cd[0] = 0.0
+	print('empty cast=', W.skill(0))
+	W.H.mpotCd = 0.0
+	W.drink_mp()
+	print('potion mp=', W.H.mp, ' left=', G.S.mpot)
 	for i in 8: # one piece for every slot, some worn and some left in the bag
 		var it = G.make_item(12, i % 4)
 		it.s = Data.SLOT_ORDER[i]
@@ -144,11 +162,88 @@ func _self_test() -> void:
 	ui._set_filter('f'); await shot.call('bag_boots')
 	ui._set_filter('')
 	G.equip_best(); await shot.call('bag_best')
-	ui.show_item(G.S.eq.w.id); ui._forge(G.S.eq.w.id)
+	# the market: walk in, tap each NPC, buy, upgrade, then go back to hunting
+	ui.close_sheet()
+	ui.market_button()
+	await get_tree().create_timer(1.5).timeout
+	await shot.call('market')
+	for k in Data.NPCS:
+		var at: Vector2 = get_viewport().get_canvas_transform() * Vector2(Data.NPCS[k].x, Data.NPCS[k].y - 12)
+		for down in [true, false]:
+			var e = InputEventMouseButton.new()
+			e.button_index = MOUSE_BUTTON_LEFT; e.pressed = down; e.position = at
+			ui._stage_input(e)
+		print('tap ', k, ' -> ', ui.sheet_tab)
+		ui.close_sheet()
+	ui.open_shop()
+	await shot.call('shop')
+	var gold0: int = G.S.gold
+	print('buy ', G.buy_item('w', 1), ' paid=', gold0 - G.S.gold, ' wearing=', G.iname(G.C.eq.w), ' lv=', G.C.eq.w.lv)
+	G.buy_supply('stone', 10, 1100)
+	ui.sheet_scroll.scroll_vertical = 600; await shot.call('shop_bottom')
+	ui.open_forge(); await shot.call('forge_list')
+	# buffs: shop goods share one, drops differ, the keeper rerolls
+	print('shop buffs=', Data.SHOP_SLOTS.map(func(s): return G.shop_item(s, 1).bf))
+	print('drop buffs=', range(6).map(func(_i): return G.make_item(10, 1).get('bf')))
+	var wid: int = G.C.eq.w.id
+	var before_bf = G.C.eq.w.bf.duplicate()
+	var gold2: int = G.S.gold
+	var got = G.reroll_buff(wid)
+	print('reroll paid=', gold2 - G.S.gold, ' offer=', got, ' item unchanged=', G.C.eq.w.bf == before_bf)
+	ui.pending_bf = [wid, got]
+	ui.show_buff(wid); await shot.call('buff_offer')
+	G.apply_buff(wid, got)
+	print('applied=', G.C.eq.w.bf == got)
+	ui.pending_bf = null
+	ui.open_buff(); await shot.call('buff_list')
+	ui.show_forge(G.C.eq.w.id); ui._forge(G.C.eq.w.id)
 	await get_tree().create_timer(1.4).timeout
 	await shot.call('forge')
+	ui.show_item(G.C.eq.w.id); await shot.call('item')
 	ui.open_stat(); await shot.call('stat')
+	# skill books: upgrade, choose a path, learn and equip passives, then give it all back
+	var fill = func(n: int):
+		for k in Data.JOB_ORDER:
+			for i in Data.SKILLS.size():
+				G.S.books['%s:%d' % [k, i]] = n
+			G.S.books[k + ':p'] = n
+	fill.call(20)
+	G.S.books['sword:0'] = 0
+	G.trade_book(0)
+	print('traded -> ', G.books_of(0), ' spare=', G.spare_books(0))
+	fill.call(40)
+	var atk0: int = G.stats().atk
+	for n in 3:
+		G.up_skill(0)
+	G.set_rune(0, 'power')
+	print('skill0 lv=', G.skl(0), ' rune=', G.rune(0), ' books=', G.books_of(0), ' tome=', G.books_of(-1), ' cd=', snappedf(G.sk_cooldown(0), .01))
+	for n in 5:
+		G.up_pas('might')
+	G.up_pas('focus')
+	print('passives ', G.C.ps, ' atk ', atk0, ' -> ', G.stats().atk, ' cd=', snappedf(G.sk_cooldown(0), .01))
+	ui.sel_skill = 0
 	ui.open_skills(); await shot.call('skilltab')
+	await get_tree().process_frame
+	ui.sheet_scroll.scroll_vertical = 600; await shot.call('skill_detail')
+	ui.skill_page = 'pas'; ui.open_skills(); await shot.call('skill_passive')
+	var spent: int = G.books_spent()
+	var gold1: int = G.S.gold
+	G.reset_build()
+	print('reset: spent=', spent, ' books=', G.books_of(0), ' tome=', G.books_of(-1), ' fee=', gold1 - G.S.gold, ' atk=', G.stats().atk)
+	ui.skill_page = 'act'
+	# every path on every skill must cast
+	fill.call(99)
+	for i in 8:
+		for n in 2:
+			G.up_skill(i)
+	for r in ['power', 'haste', 'leech', 'stun', 'long', 'heal']:
+		for i in 8:
+			if r in G.rune_list(i):
+				G.C.rune[str(i)] = r
+				W.H.cd[i] = 0.0
+				W.H.mp = 9999.0
+				W.skill(i)
+	print('paths cast ok, using=', W.H.using)
 	ui.open_map()
 	await get_tree().process_frame
 	for c in ui.sheet_body.get_children():
@@ -160,6 +255,8 @@ func _self_test() -> void:
 	await get_tree().create_timer(1.6).timeout
 	await shot.call('gacha')
 	ui.modal.visible = false
+	W.leave_market()
+	print('left market -> zone ', W.zone, ' sheet=', ui.sheet_tab)
 	ui.open_pick(); ui._pick_group(0); await shot.call('pick')
 	ui.close_sheet()
 	W.travel(2)
@@ -178,7 +275,7 @@ func _self_test() -> void:
 	W.clear_monsters()
 	zoom_mul = 2.4
 	for k in Data.JOB_ORDER:
-		G.S.job = k
+		W.select(Data.JOB_ORDER.find(k))
 		await get_tree().create_timer(.8).timeout
 		await shot.call('job_' + k)
 	zoom_mul = 1.3
@@ -191,15 +288,16 @@ func _self_test() -> void:
 	await shot.call('grades')
 	# every class's skills, cast on the stunned monsters above
 	for k in Data.JOB_ORDER:
-		G.S.job = k
+		W.select(Data.JOB_ORDER.find(k))
 		for i in 8:
 			W.H.cd[i] = 0.0
+		W.H.mp = 9999.0
 		for i in [0, 2, 3, 1]:
 			W.skill(i)
 		await get_tree().create_timer(.2).timeout
 		await shot.call('skills_' + k)
 	# hero and a monster standing behind a building: the wall should go see-through around them
-	G.S.job = 'sword'
+	W.select(0)
 	var spot = null
 	for j in range(40, 80):
 		for i in range(60, 180):
@@ -211,7 +309,7 @@ func _self_test() -> void:
 			break
 	if spot != null:
 		W.clear_monsters()
-		W.H.x = spot.x; W.H.y = spot.y
+		W.gather(spot)
 		var mm = W.spawn('knight', 20, Vector2(spot.x + 40, spot.y))
 		mm.wait = 999.0; mm.stun = 999.0
 		zoom_mul = 2.4
@@ -222,19 +320,20 @@ func _self_test() -> void:
 	ui.open_bag(); await shot.call('bag_mage')
 	# class advancement, a full item set and the buff skills
 	ui.close_sheet()
-	G.S.job = 'axe'
-	G.S.lv = 45; G.S.tier = 0
+	W.select(1)
+	G.C.lv = 45; G.C.tier = 0
 	var before = G.stats().atk
 	print('advance ', G.advance(), ' ', G.advance(), ' ', G.advance(), ' tier=', G.tier(), ' atk ', before, '->', G.stats().atk)
 	for s in ['w', 'a', 'r']:
 		var it = G.make_item(30, 0, 'monkey')
 		it.s = s
-		G.S.eq[s] = it
-	print('set monkey=', G.set_n('monkey'), ' 3pc=', G.set3('monkey'), ' name=', G.iname(G.S.eq.w))
+		G.C.eq[s] = it
+	print('set monkey=', G.set_n('monkey'), ' 3pc=', G.set3('monkey'), ' name=', G.iname(G.C.eq.w))
 	var mm2 = W.spawn('golem', 20, Vector2(W.H.x + 30, W.H.y))
 	mm2.wait = 999.0; mm2.stun = 999.0
 	for i in [8, 9]:
 		W.H.cd[i] = 0.0
+		W.H.mp = 9999.0
 		print('buff ', i, ' ', G.sk(i).n, ' cast=', W.skill(i), ' : ', G.skill_desc(i, 1))
 	print('buffed hp ', G.buffed('hp'), ' dr ', G.buffed('dr'), ' aura ', G.buffed('aura'))
 	zoom_mul = 2.4
@@ -242,9 +341,26 @@ func _self_test() -> void:
 	await shot.call('buffs')
 	zoom_mul = 1.0
 	ui.open_stat(); await shot.call('advance')
-	ui.show_item(G.S.eq.w.id); await shot.call('set_item')
+	ui.show_item(G.C.eq.w.id); await shot.call('set_item')
 	ui.open_skills(); await shot.call('skills_buff')
-	print('TEST DONE lv=%d kills=%d' % [G.S.lv, G.S.kills])
+	# the party: let it fight on its own, then knock one hero out and then all of them
+	ui.close_sheet()
+	G.S.auto = true
+	W.select(0)
+	W.travel(1)
+	await get_tree().create_timer(6).timeout
+	await shot.call('party')
+	W.hurt_hero(1e9, W.party[0])
+	print('down ', W.party.map(func(h): return h.down > 0), ' front=', W.front().c.job)
+	await get_tree().create_timer(1).timeout
+	await shot.call('one_down')
+	for h in W.party:
+		h.shield = 0.0
+		W.hurt_hero(1e9, h)
+	print('wiped dead_t=', W.dead_t)
+	await get_tree().create_timer(5).timeout
+	print('revived ', W.party.all(func(h): return h.down <= 0 and h.hp > 0))
+	print('TEST DONE lv=', G.S.heroes.values().map(func(h): return h.lv), ' kills=', G.S.kills)
 	get_tree().quit()
 
 func _fx(kind: String) -> Node2D:
@@ -319,7 +435,7 @@ func _update_xray() -> void:
 	var holes = {}
 	if W.dun == null:
 		for a in actors.get_children():
-			if not a.visible or a.kind == 'pet' or a.fly:
+			if not a.visible or a.kind in ['pet', 'npc'] or a.fly:
 				continue
 			var o = a._src()
 			if o.is_empty() or (a.kind == 'mon' and o.dead) or not a._is_behind(o.x, o.y):
@@ -368,14 +484,15 @@ func _process(dt: float) -> void:
 	W.perf_add('warm', Time.get_ticks_usec() - tw)
 	_update_xray()
 	var vs = get_viewport_rect().size
-	cam.zoom = Vector2.ONE * (2.5 if vs.x < 600 else 3.2) * zoom_mul
+	cam.zoom = Vector2.ONE * (2.3 if vs.x < 600 else 3.0) * zoom_mul
+	var f: Dictionary = W.front()
 	var hx = vs.x / 2 / cam.zoom.x; var hy = vs.y / 2 / cam.zoom.y
-	var tx: float = clamp(W.H.x, hx, Data.WW - hx); var ty: float = clamp(W.H.y - 8, hy, Data.WH - hy)
+	var tx: float = clamp(f.x, hx, Data.WW - hx); var ty: float = clamp(f.y - 8, hy, Data.WH - hy)
 	var k = 1 - pow(.86, dt * 60)
 	cam.position += (Vector2(tx, ty) - cam.position) * k
 	cam.offset = Vector2(randf_range(-6, 6), randf_range(-6, 6)) * W.shake / cam.zoom.x if W.shake > 0 else Vector2.ZERO
 	tint.color = tint.color.lerp(ZONE_TINT[W.zone], min(1, dt * 3))
-	light.position = Vector2(W.H.x, W.H.y - 8)
+	light.position = Vector2(f.x, f.y - 8)
 
 var _key_joy = false
 func _keys() -> void:
@@ -394,9 +511,13 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		return
 	match e.keycode:
 		KEY_1, KEY_2, KEY_3, KEY_4:
-			W.skill(G.S.slots[e.keycode - KEY_1])
+			W.skill(G.C.slots[e.keycode - KEY_1])
+		KEY_TAB:
+			W.select((W.lead + 1) % W.party.size())
 		KEY_Q:
 			W.drink()
+		KEY_E:
+			W.drink_mp()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:

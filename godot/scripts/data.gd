@@ -58,7 +58,24 @@ const ZONES := [
 	{n='โซน D · ลานตึกเรียน', lv='Lv 5–9', rect=[975,150,1480,455], start=[1000,440], types=['lizard','snake','spider','toad','crab','shroom'], min=5, max=8, count=32, need=4},
 	{n='รังพญาวานร', lv='บอส Lv 10', rect=[400,285,730,425], start=[450,400], types=[], min=10, max=10, count=0, need=7},
 	{n='ในอาคาร', lv='', rect=[504,184,1030,488], start=[524,328], types=[], min=1, max=99, count=0, need=99},
+	{n='ตลาดสวัสดิการ', lv='ปลอดภัย', rect=[800,256,872,308], start=[836,309], types=[], min=1, max=1, count=0, need=1},
 ]
+
+# ---------- the market: the only safe place, where the merchants stand ----------
+const MARKET := 4 # index in ZONES
+const MARKET_SPOT := Vector2(836, 276)
+const NPCS := {
+	shop={n='ร้านค้า', ic='🛒', x=798.0, y=270.0},
+	forge={n='ช่างตีบวก', ic='⚒️', x=824.0, y=256.0},
+	gacha={n='ตู้กาชา', ic='🎰', x=852.0, y=270.0},
+	buff={n='ปลุกบัพ', ic='✨', x=878.0, y=256.0},
+}
+## the shop sells weapons and outfits, only ธรรมดา and หายาก. Everything else (ล้ำค่า, ตำนาน,
+## set pieces, belts, necklaces, rings) has to drop.
+const SHOP_SLOTS := ['w', 'a', 'h', 'g', 'f']
+const SHOP_PRICE := {w=1.0, a=.8, h=.6, g=.6, f=.6}
+const SHOP_LV := [1, 5, 10, 15, 20, 25, 30, 35, 40]
+const STONE_PACKS := [[1, 120], [10, 1100]] # [stones, gold]
 
 const MT := {
 	monkey={n='ลิงเนตรแก้ว',hp=42,atk=6,v=52,rg=24,cd=1.3,h=34,fly=0},
@@ -105,19 +122,80 @@ const AFF := {atk='พลังโจมตี', hp='พลังชีวิต
 const AFF_ROLL := ['atk', 'hp', 'crit', 'spd', 'leech']
 
 const SKILLS := [
-	{ic='🌀', n='ฟันวงกลม', cd=5, lv=1},
-	{ic='⚡', n='พุ่งทะลวง', cd=8, lv=3},
-	{ic='🌠', n='ดาบแก้วพิรุณ', cd=18, lv=6},
-	{ic='🔥', n='คลื่นดาบเพลิง', cd=7, lv=10},
-	{ic='❄️', n='วงน้ำแข็ง', cd=14, lv=14},
-	{ic='🛡️', n='เกราะแก้ว', cd=22, lv=18},
-	{ic='💢', n='คำรามนักสู้', cd=25, lv=22},
-	{ic='👥', n='ดาบเงา', cd=20, lv=28},
+	{ic='🌀', n='ฟันวงกลม', cd=5, lv=1, mp=12},
+	{ic='⚡', n='พุ่งทะลวง', cd=8, lv=3, mp=16},
+	{ic='🌠', n='ดาบแก้วพิรุณ', cd=18, lv=6, mp=30},
+	{ic='🔥', n='คลื่นดาบเพลิง', cd=7, lv=10, mp=18},
+	{ic='❄️', n='วงน้ำแข็ง', cd=14, lv=14, mp=20},
+	{ic='🛡️', n='เกราะแก้ว', cd=22, lv=18, mp=22},
+	{ic='💢', n='คำรามนักสู้', cd=25, lv=22, mp=24},
+	{ic='👥', n='ดาบเงา', cd=20, lv=28, mp=34},
 	# buffs unlocked by the class advancements (see TIER_LV)
-	{ic='✨', n='บัพขั้น 2', cd=24, lv=20, tier=1},
-	{ic='✨', n='บัพขั้น 3', cd=30, lv=40, tier=2},
+	{ic='✨', n='บัพขั้น 2', cd=24, lv=20, tier=1, mp=28},
+	{ic='✨', n='บัพขั้น 3', cd=30, lv=40, tier=2, mp=36},
 ]
+## mana: every hero has MP_BASE + MP_LV per level, and gets back MP_REGEN + 1.5% of it a second
+const MP_BASE := 60
+const MP_LV := 4
+const MP_REGEN := 2.0
+const MPOT := .5 # share of max mana one mana potion gives back
+const MPOT_PACK := [5, 150] # [potions, gold]
+
+# ---------- item buffs ----------
+## weapons and outfit pieces each carry one buff. Dropped (and gacha) ones roll it at random,
+## shop goods all carry SHOP_BUFF, and the buff keeper at the market rerolls it for gold.
+## lo..hi is the roll of a ธรรมดา item; every rarity step adds 20%.
+const BUFF_SLOTS := ['w', 'a', 'h', 'g', 'f']
+const SHOP_BUFF := ['mregen', 10]
+const BUFFS := {
+	mregen={t='ฟื้นมานาเร็วขึ้น %d%%', lo=10, hi=25},
+	mmax={t='มานาสูงสุด +%d%%', lo=10, hi=25},
+	mcost={t='สกิลใช้มานาน้อยลง %d%%', lo=4, hi=10},
+	mkill={t='ฆ่ามอนได้มานาคืน %d', lo=1, hi=3},
+	mhit={t='ตีปกติได้มานาคืน %d', lo=1, hi=2},
+	atk={t='พลังโจมตี +%d%%', lo=4, hi=10},
+	hp={t='พลังชีวิต +%d%%', lo=5, hi=12},
+	crit={t='คริติคอล +%d%%', lo=3, hi=8},
+	spd={t='ความเร็วตี +%d%%', lo=5, hi=12},
+	leech={t='ดูดเลือด +%d%%', lo=1, hi=3},
+	mv={t='เดินเร็ว +%d%%', lo=4, hi=10},
+	cdr={t='คูลดาวน์สกิล -%d%%', lo=3, hi=8},
+	boss={t='ดาเมจใส่เอลีทและบอส +%d%%', lo=6, hi=15},
+}
+
 const SKILL_RANGE := [44, 118, 100, 112, 60, 110, 88, 108, 110, 110]
+
+# ---------- builds ----------
+## books drop from monsters and pay for every upgrade. Each active skill of each class has its
+## own book (key "bow:2"); passives use the class tome (key "bow:p"). S.books counts them.
+const TRADE := 3 # other books of the same class traded for one you want
+## a skill at RUNE_LV can take one "path" (rune), changeable for free
+const RUNE_LV := 3
+const SUPPORT := [5, 6, 8, 9] # skills that do not hit: they get their own paths
+const RUNE_ATK := ['power', 'haste', 'leech', 'stun']
+const RUNE_SUP := ['long', 'haste', 'heal']
+const RUNES := {
+	power={ic='💥', n='ทำลายล้าง', t='ดาเมจ +35% แต่คูลดาวน์ +20%', dmg=1.35, cd=1.2},
+	haste={ic='⏱️', n='ว่องไว', t='คูลดาวน์ -30% (สกิลโจมตีดาเมจ -10%)', dmg=.9, cd=.7},
+	leech={ic='🩸', n='ดูดชีวิต', t='ฟื้นเลือด 1.5% ต่อศัตรูที่โดน (สูงสุด 15% ต่อครั้ง)', dmg=1.0, cd=1.0},
+	stun={ic='🕸️', n='สะกด', t='ศัตรูที่โดนชะงัก 1.2 วิ (ยกเว้นบอส) ดาเมจ -10%', dmg=.9, cd=1.0},
+	long={ic='⌛', n='ยาวนาน', t='ผลอยู่นานขึ้น 50%', dmg=1.0, cd=1.0},
+	heal={ic='💚', n='ฟื้นฟู', t='ใช้แล้วฟื้นเลือด 12%', dmg=1.0, cd=1.0},
+}
+## passive skills: each hero equips up to three. v = effect per level
+const PASSIVES := {
+	might={ic='💪', n='พลังกล้า', t='พลังโจมตี +%s%%', v=4.0},
+	tough={ic='🛡️', n='กายแกร่ง', t='พลังชีวิต +%s%%', v=6.0},
+	keen={ic='🎯', n='จุดตาย', t='คริติคอล +%s%%', v=3.0},
+	swift={ic='🌪️', n='มือไว', t='ความเร็วตี +%s%%', v=6.0},
+	vamp={ic='🩸', n='กระหายเลือด', t='ดูดเลือด +%s%%', v=.8},
+	focus={ic='🧠', n='สมาธิ', t='คูลดาวน์สกิล -%s%%', v=4.0},
+	combo={ic='⚔️', n='เพลงอาวุธ', t='ดาเมจตีปกติ +%s%%', v=9.0},
+	arcane={ic='🔮', n='เชี่ยวสกิล', t='ดาเมจสกิล +%s%%', v=7.0},
+	hunter={ic='👑', n='นักล่าตัวใหญ่', t='ดาเมจใส่เอลีทและบอส +%s%%', v=8.0},
+}
+const PMAX := 5
+const PSLOT_LV := [1, 10, 25] # hero level that opens each passive slot
 
 ## class advancement: level needed for each tier, stat multiplier, and each class's title per tier
 const TIER_LV := [1, 20, 40]
@@ -168,17 +246,17 @@ const JSKILL := {
 const JCOL := {sword='#7ff5ff', axe='#ffb03b', bow='#b6ff6a', mage='#c79bff'}
 
 const QUEST := [
-	['kill',10,'ปราบอสูร 10 ตัว',{gold=150,stone=5}],
+	['kill',10,'ปราบอสูร 10 ตัว',{gold=150,stone=3,book=3}],
 	['lv',3,'ถึง Lv 3 (ปลดพุ่งทะลวง)',{gold=100,pot=5}],
-	['plus',3,'ตีบวกของชิ้นใดก็ได้ถึง +3',{stone=10}],
-	['lv',5,'ถึง Lv 5',{gold=300,item=2}],
-	['kill',80,'ปราบอสูรรวม 80 ตัว',{stone=15,pot=5}],
+	['plus',3,'ตีบวกถึง +3 (ช่างตีบวกที่ตลาด)',{stone=5}],
+	['lv',5,'ถึง Lv 5',{gold=300,item=2,book=3}],
+	['kill',80,'ปราบอสูรรวม 80 ตัว',{stone=8,pot=5,book=5}],
 	['lv',7,'ถึง Lv 7 (เปิดรังบอส)',{gold=500,item=2}],
-	['boss',1,'ปราบพญาวานรแก้ว',{gold=2000,item=3,stone=50}],
-	['dun',1,'พิชิตอาคาร 1 (ดูที่แผนที่)',{tk=10,stone=30}],
-	['dun',3,'พิชิตอาคารให้ได้ 3 หลัง',{tk=20,item=3}],
-	['lv',20,'เก็บเวลถึง Lv 20',{item=3,tk=10}],
-	['dun',5,'พิชิตอาคารครบ 5 หลัง',{tk=30,stone=100}],
+	['boss',1,'ปราบพญาวานรแก้ว',{gold=2000,item=3,stone=10,book=10}],
+	['dun',1,'พิชิตอาคาร 1 (ดูที่แผนที่)',{tk=10,stone=10,book=10}],
+	['dun',3,'พิชิตอาคารให้ได้ 3 หลัง',{tk=20,item=3,book=15}],
+	['lv',20,'เก็บเวลถึง Lv 20',{item=3,tk=10,book=15}],
+	['dun',5,'พิชิตอาคารครบ 5 หลัง',{tk=30,stone=30,book=30}],
 	['lv',40,'เก็บเวลถึง Lv 40',{tk=50,item=3}],
 ]
 

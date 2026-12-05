@@ -1,5 +1,7 @@
 extends Node
-## Autoload "W": hero, monsters, drops, skills, zones and buildings.
+## Autoload "W": the party, monsters, drops, skills, zones and buildings.
+## All four heroes play at once. H is the hero being worked on (and G.C its data):
+## the selected hero, except while the simulation steps through the party (see use).
 ## Ported from js/06-world.js, 07-buildings.js, 09-combat.js
 
 signal spawned(m: Dictionary)
@@ -10,6 +12,9 @@ var nav: Nav
 var S: Dictionary:
 	get: return G.S
 var H: Dictionary = {}
+var party: Array = [] # one entry per class, in Data.JOB_ORDER
+var lead = 0 # the selected hero: you steer it and the others follow
+var pet = null # the pet's position; it follows the front hero
 var M: Array = []
 var DR: Array = []
 var PR: Array = []
@@ -19,7 +24,7 @@ var T = 0.0
 var shake = 0.0
 var joy = null # {x, y, mag}
 var boss = null
-var dead_t = 0.0
+var dead_t = 0.0 # > 0 while the whole party is knocked out
 var boss_t = 0.0
 var dun = null # {i, f, clear, start, stairs}
 var walls: Array = []
@@ -31,23 +36,85 @@ var perf = {}
 func perf_add(k: String, us: int) -> void:
 	perf[k] = perf.get(k, 0) + us
 
+## four heroes share the fighting, so monsters get more health
+const PARTY_HP := 2.0
+const PARTY_BOSS_HP := 3.0
+const REVIVE := 8.0 # seconds before a knocked out hero gets up again
+const LEASH := 120.0 # followers only chase monsters this close to the front hero
+const FORMATION := [Vector2.ZERO, Vector2(-28, -14), Vector2(-28, 16), Vector2(-54, 2)]
+
 func _ready() -> void:
 	nav = Nav.new()
-	H = new_hero()
+	build_party()
 
-func new_hero() -> Dictionary:
+func build_party() -> void:
+	party = Data.JOB_ORDER.map(func(k): return new_hero(G.S.heroes[k]))
+	lead = max(0, Data.JOB_ORDER.find(G.S.lead))
+	pet = null
+	for h in party:
+		use(h)
+		h.hp = G.stats().hp
+		h.mp = G.stats().mp
+	use(party[lead])
+
+func use(h: Dictionary) -> void:
+	H = h
+	G.C = h.c
+
+## pick the hero you steer and manage
+func select(i: int) -> void:
+	lead = i
+	G.S.lead = Data.JOB_ORDER[i]
+	use(party[i])
+	G.changed.emit()
+
+## the hero in front: the selected one, or the next one standing if it is down
+func front() -> Dictionary:
+	if party[lead].down <= 0:
+		return party[lead]
+	for h in party:
+		if h.down <= 0:
+			return h
+	return party[lead]
+
+func alive(h: Dictionary) -> bool:
+	return h.down <= 0 and dead_t <= 0
+
+func nearest_hero(o):
+	var best = null
+	var bd = 1e9
+	for h in party:
+		if alive(h) and dist(h, o) < bd:
+			bd = dist(h, o); best = h
+	return best
+
+## put the whole party around a point
+func gather(q: Vector2) -> void:
+	var f = front()
+	var k = 1
+	for h in party:
+		var off: Vector2 = Vector2.ZERO
+		if not is_same(h, f):
+			off = FORMATION[k]
+			k += 1
+		var at = nav.free_near(q.x + off.x, q.y + off.y)
+		h.x = at.x; h.y = at.y; h.chase = null; h.chain = null
+		h.erase('path')
+	pet = null
+
+func new_hero(c: Dictionary) -> Dictionary:
 	var cd = []
 	cd.resize(Data.SKILLS.size())
 	cd.fill(0.0)
-	return {x = 556.0, y = 358.0, face = 1, cd = cd, shield = 0.0, rage = 0.0, rageAtk = 0.0,
-		chain = null, potCd = 0.0, wait = 0.0, swing = 0.0, spin = 0.0, flash = 0.0, hp = 1.0, moving = false,
-		chase = null, best = 0.0, since = 0.0, pet = null,
-		buff = {}, aura_t = 0.0, lab_t = 0.0, cls_t = 0.0} # buff: skill index -> seconds left; *_t: set effect timers
+	return {c = c, down = 0.0, x = 556.0, y = 358.0, face = 1, cd = cd, shield = 0.0, rage = 0.0, rageAtk = 0.0,
+		chain = null, potCd = 0.0, wait = 0.0, swing = 0.0, spin = 0.0, flash = 0.0, hp = 1.0, mp = 1.0, mpotCd = 0.0, moving = false,
+		chase = null, best = 0.0, since = 0.0,
+		buff = {}, aura_t = 0.0, lab_t = 0.0, cls_t = 0.0, # buff: skill index -> seconds left; *_t: set effect timers
+		using = -1, basic = false, leeched = 0.0} # which skill / a basic attack is dealing damage now
 
-func begin(job: String, is_new: bool) -> void:
-	G.S = G.fresh(job) if is_new else G.load_save(job)
-	H = new_hero()
-	H.hp = G.stats().hp
+func begin(is_new: bool) -> void:
+	G.S = G.fresh() if is_new else G.load_party()
+	build_party()
 	dead_t = 0
 	FX.clear()
 	outdoors()
@@ -84,13 +151,14 @@ func spot(z: int, far := 0.0) -> Vector2:
 
 func spawn(type: String, lv: int, at = null, elite := false) -> Dictionary:
 	var d: Dictionary = Data.MT[type]
-	var q: Vector2 = at if at != null else spot(zone, 55)
+	var q: Vector2 = at if at != null else spot(zone, 80)
 	var k: float = 1.0 if type == 'boss' else (1 + .3 * (lv - 1)) * (4 if elite else 1)
 	var m = {type = type, lv = lv, elite = elite, v = randi() % 3, x = q.x, y = q.y, hx = q.x, hy = q.y,
 		hp = round(d.hp * k), atk = d.atk * (1.0 if type == 'boss' else 2.2 * (1 + .2 * (lv - 1)) * (1.5 if elite else 1.0)),
 		wait = randf_range(.3, 1), flash = 0.0, stun = 0.0, ice = 0.0, ph = randf_range(0, 9), face = 1, aggro = false,
 		slam = 0.0, cast = null, call = 12.0, lunge = 0.0, moving = false, dead = false, warden = '', skip = 0.0,
 		g = 0 if type == 'boss' else Data.mgrade(lv)}
+	m.hp = round(m.hp * (PARTY_BOSS_HP if type == 'boss' else PARTY_HP))
 	m.max = m.hp
 	Art.queue_monster(type, m.v, m.g)
 	M.append(m)
@@ -106,7 +174,7 @@ func populate() -> void:
 	var z: Dictionary = Data.ZONES[zone]
 	var alive = M.filter(func(m): return not m.dead and m.type != 'boss').size()
 	while alive < z.count:
-		var lo: int = max(z.min, min(z.max - 1, S.lv - 1))
+		var lo: int = max(z.min, min(z.max - 1, G.plv() - 1))
 		var lv = int(round(randf_range(lo, min(z.max, lo + 2))))
 		spawn(z.types.pick_random(), lv, null, randf() < .06)
 		alive += 1
@@ -119,8 +187,24 @@ func outdoors() -> void:
 	nav.outdoors()
 	map_changed.emit()
 
+func in_market() -> bool:
+	return dun == null and zone == Data.MARKET
+
+## go shopping, remembering where the party was hunting (10 + i = building i)
+func to_market() -> void:
+	if in_market():
+		return
+	S.back = 10 + dun.i if dun != null else zone
+	travel(Data.MARKET)
+
+func leave_market() -> void:
+	if S.back >= 10:
+		enter(S.back - 10)
+	else:
+		travel(S.back)
+
 func travel(z: int) -> void:
-	if S.lv < Data.ZONES[z].need:
+	if G.plv() < Data.ZONES[z].need:
 		toast('ต้อง Lv %d' % Data.ZONES[z].need)
 		return
 	var was_in = dun != null
@@ -131,8 +215,7 @@ func travel(z: int) -> void:
 	zone = z
 	S.zone = z
 	clear_monsters(); DR.clear(); PR.clear(); boss = null
-	var q = nav.free_near(Data.ZONES[z].start[0], Data.ZONES[z].start[1])
-	H.x = q.x; H.y = q.y; H.chase = null
+	gather(Vector2(Data.ZONES[z].start[0], Data.ZONES[z].start[1]))
 	if z == 2:
 		boss = spawn('boss', 10, Vector2(620, 345))
 		toast('👑 พญาวานรแก้ว! หลบวงสีแดง', '#ff8ad8')
@@ -202,15 +285,14 @@ func enter(i: int) -> void:
 	G.save()
 
 func floor_start() -> void:
-	H.chain = null
 	var d: Dictionary = Data.DUN[dun.i]
 	var lv: int = d.lv + (dun.f - 1 if d.floors == 999 else int(floor((dun.f - 1) * .6)))
 	clear_monsters(); DR.clear(); PR.clear(); boss = null; FX.clear()
-	H.x = dun.start.x; H.y = dun.start.y; H.erase('path'); H.chase = null
+	gather(dun.start)
 	var last: bool = dun.f % 5 == 0 if d.floors == 999 else dun.f == d.floors
 	var n: int = 32 if last else min(64, 45 + dun.f * 3)
 	for i in n:
-		spawn(d.types.pick_random(), lv, spot(3, 100), randf() < .06)
+		spawn(d.types.pick_random(), lv, spot(3, 130), randf() < .06)
 	if last:
 		var m = spawn(d.boss, lv + 1, nav.free_near(Data.IN_RECT.position.x + 448, Data.IN_RECT.position.y + 72))
 		m.warden = d.bn
@@ -237,8 +319,11 @@ func floor_clear() -> void:
 	elif dun.f == d.floors:
 		tk = 2
 	S.tk += tk
-	S.gold += 40 * d.lv
-	S.stone += 3 + dun.i
+	S.gold += 25 * d.lv if first else 8 * d.lv
+	S.stone += 2 + dun.i / 2 if first else 0
+	if first:
+		for i in 3:
+			G.add_book(G.random_book(), 1)
 	dun.clear = true
 	toast('ผ่านชั้น %d! %sไปที่บันได' % [dun.f, ('🎟️+%d ' % tk) if tk else ''], '#7dff9a')
 	Sfx.play(600, .6, 'sine', 1300, .1)
@@ -262,11 +347,23 @@ func big(m) -> bool:
 func dmg_mon(m: Dictionary, mult: float, quiet := false) -> void:
 	if m.dead:
 		return
-	var wp = Data.tier(S.eq.w.plus)
+	var wp = Data.tier(G.C.eq.w.plus)
 	if wp >= 2:
 		burst(m.x, m.y - 14 * Data.K, Data.AURA[wp], wp * 3, 50 + wp * 20)
 	var s = G.stats()
 	var cr = randf() * 100 < s.crit
+	var path: String = G.rune(H.using) if H.using >= 0 else ''
+	if H.using >= 0:
+		mult *= 1 + G.pv('arcane') / 100.0
+	elif H.basic:
+		mult *= 1 + G.pv('combo') / 100.0
+	if m.elite or big(m):
+		mult *= 1 + (G.pv('hunter') + G.gear_bf('boss')) / 100.0
+	if path == 'stun' and not big(m):
+		m.stun = max(m.stun, 1.2)
+	elif path == 'leech' and H.leeched < .15:
+		H.leeched += .015
+		H.hp = min(s.hp, H.hp + s.hp * .015)
 	if (m.elite or big(m)) and G.set3('tower'):
 		mult *= 1.35
 	if cr and G.set3('class') and T >= H.cls_t:
@@ -289,34 +386,52 @@ func kill(m: Dictionary) -> void:
 	var is_b: bool = m.type == 'boss'
 	burst(m.x, m.y - 12 * Data.K, '#7ff5ff', 100 if is_b else 16, 220 if is_b else 100)
 	S.kills += 1
-	var diff: int = S.lv - m.lv
 	var owl: float = 1 + G.pet_lv('owl') * .1 if S.pet == 'owl' else 1.0
-	var xp = int(round((900.0 if is_b else (12 + m.lv * 7) * (4 if m.elite else 1) * (1.15 if dun != null else 1.0) * (12 if m.warden else 1) * (.3 if diff > 3 else 1.0)) * owl))
-	var gold = int(round((800.0 if is_b else (4 + m.lv * 3) * randf_range(.8, 1.3) * (4 if m.elite else 1) * (15 if m.warden else 1)) * owl))
+	var base_xp: float = 900.0 if is_b else (12 + m.lv * 7) * (4 if m.elite else 1) * (1.15 if dun != null else 1.0) * (12 if m.warden else 1)
+	var gold = int(round((500.0 if is_b else (1 + m.lv * .7) * randf_range(.8, 1.3) * (4 if m.elite else 1) * (10 if m.warden else 1)) * owl))
 	S.gold += gold
-	gain(xp)
-	text(m.x, m.y - 40 * Data.K, '+%d EXP' % xp, '#c9a2ff')
+	# the whole party learns from every kill
+	var me = H
+	var mk = G.gear_bf('mkill')
+	if mk:
+		H.mp = min(G.stats().mp, H.mp + mk)
+	var shown = 0
+	for h in party:
+		use(h)
+		var xp = int(round(base_xp * (.3 if not is_b and h.c.lv - m.lv > 3 else 1.0) * owl))
+		gain(xp)
+		if is_same(h, me):
+			shown = xp
+	use(me)
+	text(m.x, m.y - 40 * Data.K, '+%d EXP' % shown, '#c9a2ff')
 	if is_b:
 		S.boss += 1
 		S.tk += 10 if S.boss == 1 else 3
 		boss = null; shake = 1
-		for i in 4:
-			drop(m, G.make_item(10, 3 if i < 1 else 2, 'monkey' if i == 1 else ''))
-		S.stone += 20; S.wins += 1
+		give_books(m, 8)
+		drop(m, G.make_item(10, 3 if randf() < .25 else 2, 'monkey'))
+		drop(m, G.make_item(10, 3 if randf() < .25 else 2))
+		S.stone += 3; S.wins += 1
 		toast('🏆 ชนะพญาวานรแก้ว!', '#ffd83d')
 		boss_t = 45
 		Sfx.play(500, 1.2, 'triangle', 1500, .12)
 	elif m.warden:
 		shake = .8
-		drop(m, G.make_item(m.lv, 3 if randf() < .35 else 2))
-		drop(m, G.make_item(m.lv, 3 if randf() < .35 else 2, Data.DUN[dun.i].theme)) # every warden gives a piece of its building's set
-		S.stone += 10
+		give_books(m, 5)
+		drop(m, G.make_item(m.lv, 3 if randf() < .2 else 2))
+		drop(m, G.make_item(m.lv, 3 if randf() < .2 else 2, Data.DUN[dun.i].theme)) # every warden gives a piece of its building's set
+		S.stone += 2
 		Sfx.play(500, 1, 'triangle', 1500, .12)
 	else:
-		if randf() < (1.0 if m.elite else .1 if dun != null else .14):
+		if randf() < (.3 if m.elite else min(.1, .016 + .004 * m.lv)):
+			give_books(m, 1)
+		if randf() < (.1 if m.elite else .01):
+			S.mpot += 1
+			text(m.x, m.y - 70 * Data.K, '💧+1', '#8fd0ff')
+		if randf() < (.25 if m.elite else .025):
 			var r = null
 			if m.elite:
-				r = 3 if randf() < .2 else 2 if randf() < .6 else 1
+				r = 3 if randf() < .06 else 2 if randf() < .4 else 1
 			var set_k = ''
 			if dun != null and randf() < (.3 if m.elite else .12):
 				set_k = Data.DUN[dun.i].theme
@@ -330,13 +445,22 @@ func kill(m: Dictionary) -> void:
 		for o in M:
 			if not o.dead and dist(o, m) < 40:
 				dmg_mon(o, 1.2, true)
-		if randf() < (1.0 if m.elite else .28):
-			var n = 5 if m.elite else 1
+		if randf() < (1.0 if m.elite else .05):
+			var n = 1
 			S.stone += n
 			text(m.x, m.y - 54 * Data.K, '💠+%d' % n, '#7ff5ff')
 		if randf() < .08:
 			S.pot += 1
 			text(m.x, m.y - 66 * Data.K, '🧪+1', '#ff9ab0')
+
+## books go straight into the party's pocket
+func give_books(m: Dictionary, n: int) -> void:
+	for i in n:
+		var key: String = G.random_book()
+		G.add_book(key, 1)
+		if i < 3: # more floating names than that would only pile up
+			text(m.x, m.y - (58 + i * 12) * Data.K, '📖 ' + G.book_name(key), '#ffd8ff', 13)
+	Sfx.play(800, .3, 'sine', 1600, .07)
 
 func drop(m: Dictionary, it: Dictionary) -> void:
 	var q = nav.free_near(m.x + randf_range(-26, 26), m.y + randf_range(-16, 16))
@@ -351,51 +475,67 @@ func drop(m: Dictionary, it: Dictionary) -> void:
 func pick_up(d: Dictionary) -> void:
 	var it: Dictionary = d.it
 	d.dead = true
-	var cur = S.eq[it.s]
-	if cur == null:
-		S.eq[it.s] = it
-		toast('สวมใส่ ' + G.iname(it), Data.RAR[it.r].c)
-	elif it.r < S.salv and G.power(it) <= G.power(cur):
-		S.stone += G.salv_val(it)
-		text(H.x, H.y - 46 * Data.K, 'ย่อย 💠+%d' % G.salv_val(it), '#7ff5ff')
+	# an empty slot is filled at once, the selected hero first
+	var bare = null
+	for h in [party[lead]] + party:
+		if h.c.eq[it.s] == null:
+			bare = h
+			break
+	if bare != null:
+		bare.c.eq[it.s] = it
+		toast('%s สวมใส่ %s' % [Data.JOBS[bare.c.job].ic, G.iname(it)], Data.RAR[it.r].c)
+	elif it.r < S.salv and not G.is_better_any(it):
+		text(H.x, H.y - 46 * Data.K, 'ขาย +' + G.salv_text(G.take_salvage(it)), '#7ff5ff')
 	elif S.bag.size() >= Data.BAG:
-		S.stone += G.salv_val(it)
-		text(H.x, H.y - 46 * Data.K, 'กระเป๋าเต็ม ย่อยแล้ว', '#ffb4b4')
+		G.take_salvage(it)
+		text(H.x, H.y - 46 * Data.K, 'กระเป๋าเต็ม ขายแล้ว', '#ffb4b4')
 	else:
 		S.bag.append(it)
 		text(H.x, H.y - 46 * Data.K, G.iname(it), Data.RAR[it.r].c)
 	Sfx.play(900, .08, 'sine', 1300, .04)
 
 func gain(x: int) -> void:
-	S.xp += x
-	while S.xp >= G.need(S.lv):
-		S.xp -= G.need(S.lv)
-		S.lv += 1
-		S.pts += 3
-		H.hp = G.stats().hp
+	var C: Dictionary = G.C
+	C.xp += x
+	while C.xp >= G.need(C.lv):
+		C.xp -= G.need(C.lv)
+		var party_was = G.plv()
+		C.lv += 1
+		C.pts += 3
+		if H.down <= 0:
+			H.hp = G.stats().hp
+			H.mp = G.stats().mp
 		ring(H.x, H.y, 110, '#ffe45c', .8)
 		burst(H.x, H.y - 20 * Data.K, '#ffe45c', 60, 180)
 		text(H.x, H.y - 52 * Data.K, 'LEVEL UP!', '#ffe45c', 22)
 		Sfx.play(400, .7, 'triangle', 1300, .12)
-		if G.can_advance() and S.lv == Data.TIER_LV[G.tier() + 1]:
+		if G.can_advance() and C.lv == Data.TIER_LV[G.tier() + 1]:
 			toast('🎖️ เลื่อนขั้นเป็น %s ได้แล้ว! แตะเมนูตัวละคร' % G.title(null, G.tier() + 1), Data.TIER_COL[G.tier() + 1])
 		for si in Data.SKILLS.size():
 			var sk: Dictionary = G.sk(si)
-			if sk.lv != S.lv or sk.has('tier'): # buff skills come with the class advancement
+			if sk.lv != C.lv or sk.has('tier'): # buff skills come with the class advancement
 				continue
-			var free: int = S.slots.find(null)
-			if not S.slots.has(si) and free >= 0:
-				S.slots[free] = si
-			toast('ปลดสกิล ' + sk.ic + ' ' + sk.n + ('' if S.slots.has(si) else ' · ใส่ได้ที่เมนูสกิล'), '#ffe45c')
+			var free: int = C.slots.find(null)
+			if not C.slots.has(si) and free >= 0:
+				C.slots[free] = si
+			toast(G.title() + ' ปลดสกิล ' + sk.ic + ' ' + sk.n + ('' if C.slots.has(si) else ' · ใส่ได้ที่เมนูสกิล'), '#ffe45c')
 		for z in Data.ZONES:
-			if z.need == S.lv:
+			if z.need == C.lv and party_was < C.lv:
 				toast('🔓 เปิด' + z.n + ' แล้ว ดูที่แผนที่', '#ffe45c')
 		G.save()
-		G.changed.emit()
+		# deferred: the menus must redraw for the selected hero, not the one levelling now
+		G.changed.emit.call_deferred()
 
-func hurt_hero(d: float) -> void:
-	if dead_t > 0:
+## a monster (or its shot) hits hero h
+func hurt_hero(d: float, h: Dictionary) -> void:
+	if not alive(h):
 		return
+	var me = H
+	use(h)
+	_hurt(d)
+	use(me)
+
+func _hurt(d: float) -> void:
 	var s = G.stats()
 	var n: int = max(1, int(round(d * (1 - G.reduction(s.def)) * (.4 if H.shield > 0 else 1.0) * (1 - min(.6, G.buffed('dr'))))))
 	H.hp -= n
@@ -409,11 +549,16 @@ func hurt_hero(d: float) -> void:
 		text(H.x, H.y - 50 * Data.K, '🧬 ชุดกลายพันธุ์!', Data.SETS.lab.c, 14)
 	if H.hp <= 0:
 		H.hp = 0
-		dead_t = 4
-		var lost = int(round(S.gold * .05))
-		S.gold -= lost
-		toast('พลังหมด! เสีย 🪙%d กำลังฟื้น' % lost, '#ff9a9a')
+		H.down = REVIVE
+		H.chain = null; H.chase = null; H.buff = {}; H.rage = 0.0; H.shield = 0.0; H.moving = false
 		Sfx.play(200, .8, 'sawtooth', 50, .1)
+		if party.all(func(h): return h.down > 0):
+			dead_t = 4
+			var lost = int(round(S.gold * .05))
+			S.gold -= lost
+			toast('ปาร์ตี้ล้มหมด! เสีย 🪙%d กำลังฟื้น' % lost, '#ff9a9a')
+		else:
+			toast('%s ล้ม! ฟื้นใน %d วิ' % [G.title(), REVIVE], '#ff9a9a')
 
 ## damage everything in a straight line from the hero toward t; returns the direction
 func _line_hit(t: Dictionary, near: Array, length: float, width: float, mult: float, stun := 0.0) -> Vector2:
@@ -442,13 +587,28 @@ func _bolt(x: float, y: float) -> void:
 func skill(i) -> bool:
 	if i == null or i < 0 or i >= Data.SKILLS.size():
 		return false
-	var k: Dictionary = Data.SKILLS[i]
-	if dead_t > 0 or not G.sk_open(i) or H.cd[i] > 0:
+	if dead_t > 0 or H.down > 0 or not G.sk_open(i) or H.cd[i] > 0:
 		return false
+	var me = H
+	var cost = G.sk_mp(i)
+	if me.mp < cost:
+		text(me.x, me.y - 40 * Data.K, 'มานาไม่พอ', '#8fd0ff', 12)
+		return false
+	me.using = i
+	me.leeched = 0.0
+	var ok = _cast(i)
+	me.using = -1
+	if ok:
+		me.mp -= cost
+	return ok
+
+func _cast(i: int) -> bool:
 	var s = G.stats()
 	var l = G.skl(i)
-	var B = G.boost(l)
-	var job: String = S.job
+	var path: String = G.rune(i)
+	var B = G.boost(l) * (Data.RUNES[path].dmg if path != '' else 1.0)
+	var lasts = 1.5 if path == 'long' else 1.0
+	var job: String = G.C.job
 	var col: String = Data.JCOL[job]
 	var near = M.filter(func(m): return not m.dead)
 	near.sort_custom(func(a, b): return dist(a, H) < dist(b, H))
@@ -563,7 +723,7 @@ func skill(i) -> bool:
 			var close = near.filter(func(m): return dist(m, H) < 60).size()
 			if H.hp > s.hp * .9 and not near.any(big) and close < 3:
 				return false
-			H.shield = 6.0
+			H.shield = 6.0 * lasts
 			var v = int(round(s.hp * (.18 + l * .02)))
 			H.hp = min(s.hp, H.hp + v)
 			text(H.x, H.y - 24, '+%d' % v, '#7dff9a', 16)
@@ -572,7 +732,7 @@ func skill(i) -> bool:
 		6:
 			if near.is_empty() or dist(near[0], H) > (130.0 if job == 'bow' or job == 'mage' else 90.0):
 				return false
-			H.rage = 9.0
+			H.rage = 9.0 * lasts
 			H.rageAtk = .35 + l * .05
 			ring(H.x, H.y, 55, {sword = '#ff5a3d', axe = '#ff3b1f', bow = '#ffe45c', mage = '#ff7ae0'}[job], .6)
 			burst(H.x, H.y - 8, {sword = '#ff7a3d', axe = '#ff5a2a', bow = '#fff27a', mage = '#e9a0ff'}[job], 40, 150)
@@ -590,7 +750,7 @@ func skill(i) -> bool:
 			if near.is_empty() or dist(near[0], H) > 130 or H.buff.get(i, 0.0) > 1:
 				return false
 			var bd: Dictionary = G.buff_def(i)
-			H.buff[i] = G.buff_dur(i, l)
+			H.buff[i] = G.buff_dur(i, l) * lasts
 			if bd.has('hp'):
 				H.hp += s.hp * G.buff_val(i, 'hp', l)
 			ring(H.x, H.y, 60, bd.c, .7)
@@ -599,7 +759,10 @@ func skill(i) -> bool:
 			text(H.x, H.y - 60 * Data.K, bd.ic + ' ' + bd.n, bd.c, 15)
 			shake = .3
 			Sfx.play(300, .7, 'triangle', 1100, .1)
-	H.cd[i] = k.cd * (1 - .02 * (l - 1)) * (1 - G.set_two('cd'))
+	H.cd[i] = G.sk_cooldown(i)
+	if path == 'heal':
+		H.hp = min(s.hp, H.hp + s.hp * .12)
+		text(H.x, H.y - 30, '+%d' % int(s.hp * .12), '#7dff9a', 14)
 	if G.set3('lib') and randf() < .3:
 		var tg = M.filter(func(m): return not m.dead and dist(m, H) < 160)
 		if not tg.is_empty():
@@ -622,7 +785,7 @@ func skill_effects(dt: float) -> void:
 		H.aura_t -= dt
 		if H.aura_t <= 0:
 			H.aura_t = 1.0
-			ring(H.x, H.y, 65, Data.JCOL[S.job], .4)
+			ring(H.x, H.y, 65, Data.JCOL[G.C.job], .4)
 			for m in M:
 				if not m.dead and dist(m, H) < 65 + (14 if big(m) else 0):
 					dmg_mon(m, au, true)
@@ -632,12 +795,13 @@ func skill_effects(dt: float) -> void:
 	c.t -= dt
 	if c.t > 0:
 		return
-	var job: String = S.job
+	var job: String = G.C.job
 	var list = M.filter(func(m): return not m.dead and dist(m, H) < (150 if job == 'bow' or job == 'mage' else 120))
 	if list.is_empty():
 		H.chain = null
 		return
 	var m: Dictionary = list[c.n % list.size()]
+	H.using = 7 # the flurry is skill 7
 	H.face = -1 if m.x < H.x else 1
 	H.swing = .12
 	if job == 'bow':
@@ -662,6 +826,7 @@ func skill_effects(dt: float) -> void:
 		Sfx.play(500 + c.n * 80, .08, 'square', 200, .05)
 		c.t = .11 if job == 'sword' else .15
 	dmg_mon(m, c.m, true)
+	H.using = -1
 	c.n -= 1
 	if c.n <= 0:
 		H.chain = null
@@ -671,14 +836,14 @@ func auto_skills(t) -> void:
 	if t == null:
 		return
 	var d = dist(t, H)
-	for i in S.slots:
+	for i in G.C.slots:
 		if i == null or H.chain != null:
 			continue
-		if d < G.sk_range(i):
+		if d < G.sk_range(i) and H.mp >= G.sk_mp(i):
 			skill(i)
 
 func drink() -> void:
-	if S.pot < 1 or H.potCd > 0 or dead_t > 0:
+	if S.pot < 1 or H.potCd > 0 or dead_t > 0 or H.down > 0:
 		return
 	var s = G.stats()
 	if H.hp >= s.hp:
@@ -689,6 +854,19 @@ func drink() -> void:
 	text(H.x, H.y - 40 * Data.K, 'ฟื้นพลัง', '#7dff9a', 14)
 	burst(H.x, H.y - 16 * Data.K, '#7dff9a', 14)
 	Sfx.play(500, .3, 'sine', 1000, .07)
+
+func drink_mp() -> void:
+	if S.mpot < 1 or H.mpotCd > 0 or dead_t > 0 or H.down > 0:
+		return
+	var s = G.stats()
+	if H.mp >= s.mp:
+		return
+	S.mpot -= 1
+	H.mpotCd = 3.0
+	H.mp = min(s.mp, H.mp + s.mp * Data.MPOT)
+	text(H.x, H.y - 40 * Data.K, 'ฟื้นมานา', '#8fd0ff', 14)
+	burst(H.x, H.y - 16 * Data.K, '#8fd0ff', 14)
+	Sfx.play(700, .3, 'sine', 1300, .07)
 
 func joy_on() -> bool:
 	return joy != null and joy.mag > .15
@@ -703,7 +881,7 @@ func ranged() -> bool:
 
 ## arrow or magic bolt flying to the target (the damage itself is dealt at once)
 func shoot(t: Dictionary) -> void:
-	var jk: String = S.job
+	var jk: String = G.C.job
 	var sc = 1.0 if t.type == 'boss' else 2.2 if t.warden else 1.45 if t.elite else 1.0
 	var h: float = Data.MT[t.type].h * .5 * sc * Data.K
 	FX.append({k = 'shot', job = jk, a = Vector2(H.x + H.face * 9 * Data.K, H.y - 15 * Data.K), b = Vector2(t.x, t.y - h), t = .13, max = .13})
@@ -717,7 +895,6 @@ func update(dt: float) -> void:
 		return
 	T += dt
 	shake = max(0, shake - dt)
-	var s = G.stats()
 	for f in FX:
 		f.t -= dt
 		if f.k == 't':
@@ -725,179 +902,50 @@ func update(dt: float) -> void:
 		elif f.k == 'p':
 			f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 110 * dt
 	FX = FX.filter(func(f): return f.t > 0)
-	var cdt: float = dt * (1 + G.buffed('cdr'))
-	for i in Data.SKILLS.size():
-		H.cd[i] = max(0, H.cd[i] - cdt)
-	var hv: float = 78 * (1 + G.buffed('mv') + s.mv / 100.0)
-	H.potCd -= dt; H.wait -= dt; H.swing -= dt; H.spin -= dt; H.flash -= dt
-	H.moving = false
 	if dead_t > 0:
 		dead_t -= dt
 		if dead_t <= 0:
-			H.hp = s.hp
-			if zone >= 2:
-				travel(1 if S.lv >= 4 else 0)
-			else:
-				var q = nav.free_near(Data.ZONES[zone].start[0], Data.ZONES[zone].start[1])
-				H.x = q.x; H.y = q.y
-				for m in M:
-					m.aggro = false
+			_wake_party()
 	else:
-		H.hp = min(s.hp, H.hp + s.hp * .008 * dt)
-		if S.auto and H.hp < s.hp * .4:
-			drink()
-		var t = null
-		var td = 1e9
-		for m in M:
-			if m.dead or m.skip > T:
-				continue
-			var dd = dist(m, H)
-			if dd < td:
-				td = dd; t = m
-		if t != null and S.auto and not joy_on() and td > reach(t) + 6:
-			if not is_same(H.chase, t) or td < H.best - 4:
-				H.chase = t; H.best = td; H.since = T
-			elif T - H.since > 4 and t.type != 'boss':
-				t.skip = T + 8
-				H.chase = null
-		else:
-			H.chase = null
-		if joy_on():
-			var v: float = hv * min(1, joy.mag)
-			var nx: float = H.x + joy.x * v * dt; var ny: float = H.y + joy.y * v * dt
-			if not nav.solid_at(nx, H.y) and nx > 8 and nx < Data.WW - 8: H.x = nx
-			if not nav.solid_at(H.x, ny) and ny > 8 and ny < Data.WH - 8: H.y = ny
-			if abs(joy.x) > .1:
-				H.face = -1 if joy.x < 0 else 1
-			H.moving = true
-			for d in DR:
-				if dist(d, H) < 24 and d.t > .4 and not d.dead:
-					pick_up(d)
-			if dun != null and dun.clear and Vector2(H.x, H.y).distance_to(dun.stairs) < 14:
-				next_floor()
-		elif S.auto:
-			var dd = null
-			var bd = 220.0
-			for d in DR:
-				if d.t > .5 and not d.dead and dist(d, H) < bd:
-					bd = dist(d, H); dd = d
-			if dun != null and dun.clear and dd == null:
-				if nav.nav(H, dun.stairs.x, dun.stairs.y, hv, dt) or Vector2(H.x, H.y).distance_to(dun.stairs) < 14:
-					next_floor()
-				else:
-					H.moving = true
-			elif dd != null and (t == null or td > reach(t)):
-				if nav.nav(H, dd.x, dd.y, hv, dt) or dist(dd, H) < 12:
-					pick_up(dd)
-				H.moving = true
-			elif t != null and td > reach(t):
-				nav.nav(H, t.x, t.y, hv, dt)
-				H.moving = true
-		else:
-			for d in DR:
-				if dist(d, H) < 24 and d.t > .4 and not d.dead:
-					pick_up(d)
-		if t != null and dist(t, H) <= reach(t) + 6 and not joy_on() and H.wait <= 0:
-			H.wait = .8 / (1 + s.spd / 100.0)
-			H.swing = .22
-			H.face = -1 if t.x < H.x else 1
-			if ranged():
-				shoot(t)
-			dmg_mon(t, 1)
-			if G.set3('monkey') and randf() < .2 and not t.dead:
-				text(t.x, t.y - 46 * Data.K, 'ตีซ้ำ!', Data.SETS.monkey.c, 12)
-				dmg_mon(t, 1, true)
-			var multi = int(G.buffed('multi'))
-			if multi > 0:
-				var others = M.filter(func(m): return not m.dead and not is_same(m, t) and dist(m, H) < reach(m) + 40)
-				others.sort_custom(func(a, b): return dist(a, H) < dist(b, H))
-				for m in others.slice(0, multi):
-					if ranged():
-						shoot(m)
-					dmg_mon(m, 1, true)
-		if S.auto:
-			auto_skills(t)
-		skill_effects(dt)
+		var f = front()
+		for k in party.size():
+			if dead_t > 0:
+				break
+			use(party[k])
+			hero_step(dt, f)
+		use(party[lead])
+		_spread(dt)
 	for d in DR:
 		d.t += dt
 		if d.dead or dead_t > 0:
 			continue
-		if not d.magnet and d.t > .6 and (dist(d, H) < 34 or (S.auto and d.t > 6 and dist(d, H) < 260)):
+		var h = nearest_hero(d)
+		if h == null:
+			continue
+		if not d.magnet and d.t > .6 and (dist(d, h) < 34 or (S.auto and d.t > 6 and dist(d, h) < 260)):
 			d.magnet = true
 		if d.magnet:
-			var n: float = max(dist(d, H), 1)
+			var n: float = max(dist(d, h), 1)
 			var v: float = min(n, 230 * dt)
-			d.x += (H.x - d.x) / n * v
-			d.y += (H.y - d.y) / n * v
-			if dist(d, H) < 8:
+			d.x += (h.x - d.x) / n * v
+			d.y += (h.y - d.y) / n * v
+			if dist(d, h) < 8:
 				pick_up(d)
 	DR = DR.filter(func(d): return not d.dead and d.t < 90)
 	for m in M.duplicate():
 		if m.dead:
 			continue
-		var d: Dictionary = Data.MT[m.type]
-		var h = dist(m, H)
-		m.ph += dt * 9; m.flash -= dt; m.ice -= dt; m.wait -= dt; m.moving = false
-		if m.stun > 0:
-			m.stun -= dt
-			continue
-		if big(m):
-			m.call -= dt
-			if m.call <= 0 and not m.warden:
-				m.call = 16.0
-				for i in 2:
-					var minion = spawn('monkey', 6, nav.free_near(m.x + randf_range(-70, 70), m.y + randf_range(-40, 40)))
-					minion.aggro = true
-				toast('พญาวานรเรียกสมุน!', '#ff8ad8')
-			m.slam -= dt
-			if m.cast != null:
-				m.cast.t -= dt
-				if m.cast.t <= 0:
-					ring(m.cast.x, m.cast.y, 52, '#ff3b6b', .5)
-					burst(m.cast.x, m.cast.y, '#ff5a8a', 40, 170)
-					shake = .6
-					Sfx.play(90, .5, 'sawtooth', 40, .12)
-					if dist(H, m.cast) < 52:
-						hurt_hero(m.atk * 2.2)
-					m.cast = null
-				continue
-			if m.slam <= 0 and h < 105:
-				m.slam = 6.0
-				m.cast = {x = H.x, y = H.y, t = 1.2}
-				continue
-		if h < (400 if m.type == 'boss' else 62 if m.elite else 44) and dead_t <= 0:
-			m.aggro = true
-		if dead_t > 0 or (h > 200 and m.type != 'boss'):
-			m.aggro = false
-		var flyer: bool = d.fly and dun == null
-		if m.aggro:
-			if h > d.rg * .55:
-				if flyer: Nav.walk(m, H.x, H.y, d.v * .72, dt)
-				else: nav.nav(m, H.x, H.y, d.v * .72, dt)
-				m.moving = true
-			elif m.wait <= 0:
-				m.wait = d.cd
-				m.face = -1 if H.x < m.x else 1
-				m.lunge = .2
-				if d.rg > 60:
-					PR.append({x = m.x, y = m.y - 18 * Data.K, d = m.atk, dead = false})
-				else:
-					hurt_hero(m.atk)
-		else:
-			if not m.has('wx') or randf() < dt * .35:
-				m.wx = m.hx + randf_range(-28, 28)
-				m.wy = m.hy + randf_range(-18, 18)
-			if not nav.solid_at(m.wx, m.wy):
-				if flyer: Nav.walk(m, m.wx, m.wy, d.v * .3, dt)
-				else: nav.nav(m, m.wx, m.wy, d.v * .3, dt)
-				m.moving = true
-		m.lunge -= dt
+		monster_step(m, dt)
 	for p in PR:
-		var dx: float = H.x - p.x; var dy: float = H.y - 16 * Data.K - p.y
+		var tg: Dictionary = p.h
+		if not alive(tg):
+			p.dead = true
+			continue
+		var dx: float = tg.x - p.x; var dy: float = tg.y - 16 * Data.K - p.y
 		var n = sqrt(dx * dx + dy * dy)
 		if n < 5:
 			p.dead = true
-			hurt_hero(p.d)
+			hurt_hero(p.d, tg)
 		else:
 			p.x += dx / n * 130 * dt
 			p.y += dy / n * 130 * dt
@@ -916,30 +964,269 @@ func update(dt: float) -> void:
 			boss_t = 45
 	G.quest()
 
-func pet_step(dt: float) -> void:
-	if S.pet == null:
+## heroes after the same monster would stand on top of each other: nudge them apart
+const APART := 17.0
+func _spread(dt: float) -> void:
+	var f = front()
+	for a in party:
+		if is_same(a, f) or a.down > 0:
+			continue
+		for b in party:
+			if is_same(a, b) or b.down > 0:
+				continue
+			var d = Vector2(a.x - b.x, a.y - b.y)
+			var n = d.length()
+			if n >= APART:
+				continue
+			# exactly on top of each other: give each its own direction
+			var dir: Vector2 = d / n if n > .5 else Vector2.from_angle(party.find(a) * TAU / party.size())
+			var q = Vector2(a.x, a.y) + dir * min(APART - n, 40 * dt)
+			if not nav.solid_at(q.x, q.y):
+				a.x = q.x; a.y = q.y
+
+func _wake_party() -> void:
+	for h in party:
+		use(h)
+		h.down = 0.0
+		h.hp = G.stats().hp
+		h.mp = G.stats().mp
+	use(party[lead])
+	if zone >= 2:
+		travel(1 if G.plv() >= 4 else 0)
+	else:
+		gather(Vector2(Data.ZONES[zone].start[0], Data.ZONES[zone].start[1]))
+		for m in M:
+			m.aggro = false
+
+## one frame of the current hero H; f is the hero in front
+func hero_step(dt: float, f: Dictionary) -> void:
+	var s = G.stats()
+	var cdt: float = dt * (1 + G.buffed('cdr'))
+	for i in Data.SKILLS.size():
+		H.cd[i] = max(0, H.cd[i] - cdt)
+	H.potCd -= dt; H.mpotCd -= dt; H.wait -= dt; H.swing -= dt; H.spin -= dt; H.flash -= dt
+	H.moving = false
+	if H.down > 0:
+		H.down -= dt
+		if H.down <= 0:
+			var at = nav.free_near(f.x - 14, f.y)
+			H.x = at.x; H.y = at.y; H.erase('path')
+			H.hp = s.hp * .5
+			H.mp = s.mp * .5
+			ring(H.x, H.y, 30, '#7dff9a', .6)
 		return
-	if H.pet == null:
-		H.pet = {x = H.x, y = H.y, face = 1, cd = 0.0}
-	var p: Dictionary = H.pet
+	var is_front = is_same(H, f)
+	# the ออโต้ button is about the front hero; followers always fight by themselves
+	var auto: bool = S.auto or not is_front
+	var hv: float = 78 * (1 + G.buffed('mv') + s.mv / 100.0)
+	H.hp = min(s.hp, H.hp + s.hp * .008 * dt)
+	H.mp = min(s.mp, H.mp + s.mregen * dt)
+	if auto and H.hp < s.hp * .4:
+		drink()
+	# mana potions cost money: only drunk by themselves when the player turns that on
+	if S.automp and H.mp < s.mp * .2:
+		drink_mp()
+	var t = null
+	var td = 1e9
+	for m in M:
+		if m.dead or (is_front and m.skip > T):
+			continue
+		var dd = dist(m, H)
+		if not is_front and dd > reach(m) + 6 and dist(m, f) > LEASH:
+			continue
+		if dd < td:
+			td = dd; t = m
+	if is_front:
+		_front_move(dt, hv, t, td)
+	else:
+		_follow(dt, hv * 1.15, f, t, td)
+	if dead_t > 0:
+		return
+	# the front hero may have moved on to the next floor: that target is gone
+	if t != null and t.dead:
+		t = null
+	var steering = is_front and joy_on()
+	if t != null and dist(t, H) <= reach(t) + 6 and not steering and H.wait <= 0:
+		H.wait = .8 / (1 + s.spd / 100.0)
+		H.swing = .22
+		H.face = -1 if t.x < H.x else 1
+		H.basic = true
+		H.mp = min(s.mp, H.mp + s.mhit)
+		if ranged():
+			shoot(t)
+		dmg_mon(t, 1)
+		if G.set3('monkey') and randf() < .2 and not t.dead:
+			text(t.x, t.y - 46 * Data.K, 'ตีซ้ำ!', Data.SETS.monkey.c, 12)
+			dmg_mon(t, 1, true)
+		var multi = int(G.buffed('multi'))
+		if multi > 0:
+			var others = M.filter(func(m): return not m.dead and not is_same(m, t) and dist(m, H) < reach(m) + 40)
+			others.sort_custom(func(a, b): return dist(a, H) < dist(b, H))
+			for m in others.slice(0, multi):
+				if ranged():
+					shoot(m)
+				dmg_mon(m, 1, true)
+		H.basic = false
+	if auto:
+		auto_skills(t)
+	skill_effects(dt)
+
+## the front hero: joystick, or (auto) walk to drops, monsters and stairs
+func _front_move(dt: float, hv: float, t, td: float) -> void:
+	if t != null and S.auto and not joy_on() and td > reach(t) + 6:
+		if not is_same(H.chase, t) or td < H.best - 4:
+			H.chase = t; H.best = td; H.since = T
+		elif T - H.since > 4 and t.type != 'boss':
+			t.skip = T + 8
+			H.chase = null
+	else:
+		H.chase = null
+	if joy_on():
+		var v: float = hv * min(1, joy.mag)
+		var nx: float = H.x + joy.x * v * dt; var ny: float = H.y + joy.y * v * dt
+		if not nav.solid_at(nx, H.y) and nx > 8 and nx < Data.WW - 8: H.x = nx
+		if not nav.solid_at(H.x, ny) and ny > 8 and ny < Data.WH - 8: H.y = ny
+		if abs(joy.x) > .1:
+			H.face = -1 if joy.x < 0 else 1
+		H.moving = true
+		for d in DR:
+			if dist(d, H) < 24 and d.t > .4 and not d.dead:
+				pick_up(d)
+		if dun != null and dun.clear and Vector2(H.x, H.y).distance_to(dun.stairs) < 14:
+			next_floor()
+	elif S.auto:
+		var dd = null
+		var bd = 220.0
+		for d in DR:
+			if d.t > .5 and not d.dead and dist(d, H) < bd:
+				bd = dist(d, H); dd = d
+		if dun != null and dun.clear and dd == null:
+			if nav.nav(H, dun.stairs.x, dun.stairs.y, hv, dt) or Vector2(H.x, H.y).distance_to(dun.stairs) < 14:
+				next_floor()
+			else:
+				H.moving = true
+		elif dd != null and (t == null or td > reach(t)):
+			if nav.nav(H, dd.x, dd.y, hv, dt) or dist(dd, H) < 12:
+				pick_up(dd)
+			H.moving = true
+		elif t != null and td > reach(t):
+			nav.nav(H, t.x, t.y, hv, dt)
+			H.moving = true
+	else:
+		for d in DR:
+			if dist(d, H) < 24 and d.t > .4 and not d.dead:
+				pick_up(d)
+
+## the other heroes: fight what is near the front hero, else walk in formation behind it
+func _follow(dt: float, hv: float, f: Dictionary, t, td: float) -> void:
+	if dist(H, f) > 220: # left behind (stuck, or the front hero jumped far)
+		var at = nav.free_near(f.x - 14, f.y)
+		H.x = at.x; H.y = at.y; H.erase('path')
+	elif t != null and not joy_on() and dist(H, f) <= LEASH + 30:
+		if td > reach(t):
+			nav.nav(H, t.x, t.y, hv, dt)
+			H.moving = true
+	else:
+		var k = 1
+		for h in party:
+			if is_same(h, H):
+				break
+			if not is_same(h, f):
+				k += 1
+		var off: Vector2 = FORMATION[k]
+		var goal = Vector2(f.x + off.x * f.face, f.y + off.y)
+		if Vector2(H.x, H.y).distance_to(goal) > 9:
+			H.moving = not nav.nav(H, goal.x, goal.y, hv, dt)
+
+func monster_step(m: Dictionary, dt: float) -> void:
+	var d: Dictionary = Data.MT[m.type]
+	var tg = nearest_hero(m)
+	var h: float = 1e9 if tg == null else dist(tg, m)
+	m.ph += dt * 9; m.flash -= dt; m.ice -= dt; m.wait -= dt; m.moving = false
+	if m.stun > 0:
+		m.stun -= dt
+		return
+	if big(m):
+		m.call -= dt
+		if m.call <= 0 and not m.warden:
+			m.call = 16.0
+			for i in 2:
+				var minion = spawn('monkey', 6, nav.free_near(m.x + randf_range(-70, 70), m.y + randf_range(-40, 40)))
+				minion.aggro = true
+			toast('พญาวานรเรียกสมุน!', '#ff8ad8')
+		m.slam -= dt
+		if m.cast != null:
+			m.cast.t -= dt
+			if m.cast.t <= 0:
+				ring(m.cast.x, m.cast.y, 52, '#ff3b6b', .5)
+				burst(m.cast.x, m.cast.y, '#ff5a8a', 40, 170)
+				shake = .6
+				Sfx.play(90, .5, 'sawtooth', 40, .12)
+				for hh in party:
+					if dist(hh, m.cast) < 52:
+						hurt_hero(m.atk * 2.2, hh)
+				m.cast = null
+			return
+		if m.slam <= 0 and h < 105:
+			m.slam = 6.0
+			m.cast = {x = tg.x, y = tg.y, t = 1.2}
+			return
+	if h < (400 if m.type == 'boss' else 62 if m.elite else 44):
+		m.aggro = true
+	if tg == null or (h > 200 and m.type != 'boss'):
+		m.aggro = false
+	var flyer: bool = d.fly and dun == null
+	if m.aggro:
+		if h > d.rg * .55:
+			if flyer: Nav.walk(m, tg.x, tg.y, d.v * .72, dt)
+			else: nav.nav(m, tg.x, tg.y, d.v * .72, dt)
+			m.moving = true
+		elif m.wait <= 0:
+			m.wait = d.cd
+			m.face = -1 if tg.x < m.x else 1
+			m.lunge = .2
+			if d.rg > 60:
+				PR.append({x = m.x, y = m.y - 18 * Data.K, d = m.atk, h = tg, dead = false})
+			else:
+				hurt_hero(m.atk, tg)
+	else:
+		if not m.has('wx') or randf() < dt * .35:
+			m.wx = m.hx + randf_range(-28, 28)
+			m.wy = m.hy + randf_range(-18, 18)
+		if not nav.solid_at(m.wx, m.wy):
+			if flyer: Nav.walk(m, m.wx, m.wy, d.v * .3, dt)
+			else: nav.nav(m, m.wx, m.wy, d.v * .3, dt)
+			m.moving = true
+	m.lunge -= dt
+
+func pet_step(dt: float) -> void:
+	if S.pet == null or dead_t > 0:
+		return
+	var f = front()
+	use(f)
+	if pet == null:
+		pet = {x = f.x, y = f.y, face = 1, cd = 0.0}
+	var p: Dictionary = pet
 	p.cd -= dt
-	if dist(p, H) > 90:
-		p.x = H.x; p.y = H.y
+	if dist(p, f) > 90:
+		p.x = f.x; p.y = f.y
 	var t = null
 	var bd = 1e9
 	for m in M:
-		if not m.dead and dist(m, H) < 60 and dist(m, p) < bd:
+		if not m.dead and dist(m, f) < 60 and dist(m, p) < bd:
 			bd = dist(m, p); t = m
-	var goal = t if t != null else {x = H.x - 14 * H.face, y = H.y + 7}
+	var goal = t if t != null else {x = f.x - 14 * f.face, y = f.y + 7}
 	if dist(p, goal) > (12 if t != null else 3):
 		nav.nav(p, goal.x, goal.y, 95, dt)
-	if t != null and dist(p, t) < 22 and p.cd <= 0 and dead_t <= 0:
+	if t != null and dist(p, t) < 22 and p.cd <= 0 and f.down <= 0:
 		p.cd = 1.2
 		dmg_mon(t, .2 + G.pet_lv(S.pet) * .07, true)
+	use(party[lead])
 
+## throw the party away and start again
 func reset_all() -> void:
-	G.S = G.fresh(G.S.job)
-	H.pet = null; H.chain = null; H.rage = 0.0; H.shield = 0.0; H.buff = {}
-	H.hp = G.stats().hp
+	G.S = G.fresh()
+	build_party()
+	dead_t = 0
 	G.changed.emit()
 	travel(0)

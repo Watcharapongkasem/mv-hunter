@@ -71,6 +71,8 @@ func _gui_input(e: InputEvent) -> void:
 		var dd = w.distance_to(dun_spot(i))
 		if dd < bd:
 			bd = dd; best = ['dun', i]
+	if best == null and w.distance_to(Data.MARKET_SPOT) < r:
+		best = ['zone', Data.MARKET]
 	if best == null and w.distance_to(BOSS_SPOT) < r:
 		best = ['zone', 2]
 	if best == null:
@@ -112,7 +114,7 @@ func _draw_school(s: float) -> void:
 	for i in 2:
 		var z: Dictionary = Data.ZONES[i]
 		var r: Array = z.rect
-		var lock: bool = S.lv < z.need
+		var lock: bool = G.plv() < z.need
 		var here: bool = W.dun == null and W.zone == i
 		var c = '#8a94a6' if lock else '#2fb36a' if i == 0 else '#e0861a'
 		var on: bool = sel != null and sel[0] == 'zone' and sel[1] == i
@@ -134,8 +136,10 @@ func _draw_school(s: float) -> void:
 			else:
 				p.oval(m.x, m.y, (2.6 if m.elite else 1.8) / s, (2.6 if m.elite else 1.8) / s, '#ffc21a' if m.elite else '#e0304a')
 	# the boss nest
-	var bl: bool = S.lv < Data.ZONES[2].need
+	var bl: bool = G.plv() < Data.ZONES[2].need
 	var bon: bool = sel != null and sel[0] == 'zone' and sel[1] == 2
+	var mon: bool = sel != null and sel[0] == 'zone' and sel[1] == Data.MARKET
+	_marker(Data.MARKET_SPOT, '🛒', 'ตลาด', false, mon, W.in_market(), '#12a150', s)
 	_marker(BOSS_SPOT, '👑', 'รังบอส', bl, bon, W.dun == null and W.zone == 2, '#d6204a', s)
 	# buildings you can enter
 	for i in Data.DUN.size():
@@ -147,7 +151,7 @@ func _draw_school(s: float) -> void:
 	# you are here
 	if W.dun == null:
 		_pulse(W.H.x, W.H.y, s, '#1766c4')
-		p.text('คุณ', W.H.x, W.H.y - 9 / s, ts, '#1766c4', '#ffffff', 2.5)
+		p.text('ปาร์ตี้', W.H.x, W.H.y - 9 / s, ts, '#1766c4', '#ffffff', 2.5)
 	else:
 		var q = dun_spot(W.dun.i)
 		_pulse(q.x, q.y + 16 / s, s, '#1766c4')

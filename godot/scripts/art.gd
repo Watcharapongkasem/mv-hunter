@@ -402,7 +402,7 @@ static func _glove(p: Painter, it: Dictionary, x: float, y: float, c: String) ->
 		p.oval(x, y, 1.1, 1.1, GEM[it.r])
 
 # ---------- the hero, at the origin ----------
-static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool, behind: bool) -> void:
+static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool, behind: bool, named := true) -> void:
 	var w: Dictionary = S.eq.w
 	var pt = Data.tier(w.plus)
 	var job: String = S.get('job', 'sword')
@@ -449,7 +449,8 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 			p.rotate(-1.25 + kick * .6)
 		_held_weapon(p, w, T, job, S.eq.g)
 		p.restore()
-		_hero_label(p, S, w, pt, job)
+		if named:
+			_hero_label(p, S, w, pt, job)
 		return
 	if H.swing > 0:
 		var R: float = 24 + w.r * 3 + pt * 2
@@ -463,7 +464,8 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 	p.rotate(ang)
 	_held_weapon(p, w, T, job, S.eq.g)
 	p.restore()
-	_hero_label(p, S, w, pt, job)
+	if named:
+		_hero_label(p, S, w, pt, job)
 
 ## the weapon and the hand holding it, outlined like the body (rebuilt every frame: only the hero)
 static func _held_weapon(p: Painter, w: Dictionary, T: float, job: String, gloves = null) -> void:
@@ -482,6 +484,44 @@ static func _hero_label(p: Painter, S: Dictionary, w: Dictionary, pt: int, job: 
 	var tr := int(S.get('tier', 0))
 	var n = 'Lv%d %s' % [S.lv, Data.JTITLE[job][tr]] + (' ✦+%d' % w.plus if w.plus >= 4 else '')
 	p.text(n, 0, 8, 5, Data.AURA[pt] if pt >= 2 else Data.TIER_COL[tr] if tr > 0 else '#fff', '#10173a', 1.5)
+
+# ---------- the people at the market, at the origin ----------
+static func npc(p: Painter, k: String, T: float) -> void:
+	var d: Dictionary = Data.NPCS[k]
+	p.save()
+	p.scale(Data.K, Data.K)
+	p.oval(0, 0, 14, 5, '#0006')
+	if k == 'gacha':
+		# a capsule machine
+		p.round_rect(-12, -22, 24, 22, 4, '#d6204a')
+		p.rect(-7, -11, 14, 7, '#5a0f22')
+		p.oval(0, -34, 14, 14, '#bfe9ffcc')
+		for i in 9:
+			p.oval(-8 + (i % 3) * 8 + (i / 3) * 2 - 2, -40 + (i / 3) * 7, 3.6, 3.6, ['#ffd23f', '#4db2ff', '#ff8ad8'][(i + i / 3) % 3])
+		p.rect(-9, -50, 18, 4, '#d6204a')
+		p.star(10, -46 + sin(T * 3) * 2, 3 + sin(T * 6), '#fff')
+	elif k == 'buff': # a keeper of charms with a floating orb
+		p.translate(0, -absf(sin(T * 2.2)))
+		body(p, {id = 0, r = 3, plus = 0}, T, false, false)
+		var oy: float = -22 + sin(T * 3) * 3
+		p.glow(14, oy, 14, '#d58bff', .8)
+		p.oval(14, oy, 5, 5, '#e9c8ff')
+		for i in 3:
+			p.star(14 + cos(T * 2 + i * 2.1) * 10, oy + sin(T * 2 + i * 2.1) * 5, 2.2, '#fff')
+	else:
+		p.translate(0, -absf(sin(T * 2.2)))
+		var smith: bool = k == 'forge'
+		body(p, {id = 1 if smith else 2, r = 1, plus = 0}, T, false, false)
+		if smith: # hammer over an anvil
+			var hit: float = absf(sin(T * 3))
+			p.line([[7, -16], [16, -22 + hit * 10]], '#8a5a2b', 3)
+			p.rect(13, -29 + hit * 10, 9, 8, '#cbd5e1')
+			p.rect(10, -9, 18, 5, '#3b4252'); p.rect(15, -4, 8, 5, '#2a2f3a')
+		else: # a counter with goods
+			p.rect(-17, -9, 34, 10, '#8a5a2b'); p.rect(-18, -11, 36, 3, '#c08a4a')
+			p.oval(-9, -13, 3, 3, '#e8375f'); p.oval(0, -13, 3, 3, '#4db2ff'); p.oval(9, -13, 3, 3, '#7ff5ff')
+	p.restore()
+	p.text('%s %s' % [d.ic, d.n], 0, 8, 5, '#ffe9a3', '#10173a', 1.5)
 
 # ---------- gear pictures for the bag / forge ----------
 static func gear(p: Painter, it: Dictionary, t: float) -> void:

@@ -1,7 +1,7 @@
 extends Node2D
-## One hero, monster or pet. Godot's Y-sort puts it in front of / behind the others.
+## One hero (m = {i = place in the party}), monster, pet or market NPC (m = {k}). Godot's Y-sort puts it in front of / behind the others.
 
-var kind = 'mon' # hero | mon | pet
+var kind = 'mon' # hero | mon | pet | npc
 var m: Dictionary = {}
 var p = Painter.new()
 var fly = false
@@ -17,9 +17,11 @@ func setup(k: String, data := {}) -> void:
 
 func _src() -> Dictionary:
 	if kind == 'hero':
-		return W.H
+		return W.party[m.i] if m.i < W.party.size() else {}
 	if kind == 'pet':
-		return W.H.pet if W.H.pet != null else {}
+		return W.pet if W.pet != null else {}
+	if kind == 'npc':
+		return Data.NPCS[m.k] if W.in_market() else {}
 	return m
 
 func _sync() -> void:
@@ -45,13 +47,16 @@ func _process(_dt: float) -> void:
 		queue_free()
 		return
 	if kind == 'pet':
-		visible = W.S.pet != null and W.H.pet != null
+		visible = W.S.pet != null and W.pet != null
 		if not visible:
 			return
 	_sync()
+	if not visible:
+		return
 	_tint()
 	if kind == 'hero':
-		queue_redraw()
+		if m.i == W.lead or (_on_screen() and _follower_due()):
+			queue_redraw()
 	elif _on_screen() and _anim_due():
 		queue_redraw()
 
@@ -73,6 +78,15 @@ func _anim_due() -> bool:
 		return true
 	return false
 
+## the selected hero is redrawn every frame; the other three at half rate, to spare phones
+const FOLLOWER_HZ = 30.0
+func _follower_due() -> bool:
+	var now = W.T
+	if now >= _next_anim or now < _next_anim - 1:
+		_next_anim = now + 1.0 / FOLLOWER_HZ
+		return true
+	return false
+
 ## "is it standing behind a building?" only changes when it moves to another 8px cell
 func _is_behind(x: float, y: float) -> bool:
 	if W.dun != null:
@@ -88,13 +102,19 @@ func _draw() -> void:
 	p.begin(self)
 	match kind:
 		'hero':
-			Art.hero(p, W.H, W.S, W.T, W.dead_t > 0, _is_behind(W.H.x, W.H.y))
+			var h = _src()
+			Art.hero(p, h, h.c, W.T, h.down > 0 or W.dead_t > 0, _is_behind(h.x, h.y), m.i == W.lead) # only the selected hero is labelled, so names do not pile up
+			if m.i == W.lead: # a marker over the selected hero
+				var y = -40.0 + sin(W.T * 5) * 1.5
+				p.tri([[-4, y], [4, y], [0, y + 5]], '#ffe45c')
 		'pet':
-			Art.pet(p, W.S.pet, W.H.pet.face, W.T)
+			Art.pet(p, W.S.pet, W.pet.face, W.T)
+		'npc':
+			Art.npc(p, m.k, W.T)
 		_:
 			if fly:
 				p.translate(0, -16)
-			Art.monster(p, m, W.S, W.T, not fly and _is_behind(m.x, m.y))
+			Art.monster(p, m, {lv = G.plv()}, W.T, not fly and _is_behind(m.x, m.y))
 	p.end()
 	W.perf_add('draw_' + kind, Time.get_ticks_usec() - t0)
 
@@ -104,8 +124,9 @@ func _tint() -> void:
 	var a = 1.0
 	var flash = false
 	if kind == 'hero':
-		a = .7 if W.dead_t > 0 else 1.0
-		flash = W.H.flash > 0
+		var h = _src()
+		a = .6 if h.down > 0 or W.dead_t > 0 else 1.0
+		flash = h.flash > 0
 	elif kind == 'mon':
 		flash = m.flash > 0
 	var k = 2.4 if flash else 1.0

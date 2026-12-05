@@ -7,7 +7,9 @@ const SUB := Color('#556677')
 
 var th: Theme
 var lbl_lv: Label; var lbl_gold: Label; var lbl_stone: Label; var lbl_tk: Label
-var hp_bar: ProgressBar; var hp_txt: Label; var xp_bar: ProgressBar; var xp_txt: Label
+var hp_bar: ProgressBar; var hp_txt: Label; var mp_bar: ProgressBar; var mp_txt: Label; var mpot_btn: Button; var mpot_count: Label
+var pending_bf = null # [item id, buff] rolled and not yet accepted or refused
+var xp_bar: ProgressBar; var xp_txt: Label
 var quest_lbl: Label; var toast_box: PanelContainer; var toast_lbl: Label; var toast_tw: Tween
 var pad: HBoxContainer; var auto_btn: Button; var pot_btn: Button; var skill_box: HBoxContainer; var skill_btns: Array = []
 var foot: Dictionary = {} # footer name -> its badge label
@@ -23,6 +25,7 @@ var modal: Control; var card: VBoxContainer
 var stage: Control # touch area for the joystick
 var joy_origin = null
 var joy_vec = Vector2.ZERO
+var press_at = Vector2.ZERO
 var death: Label
 var hud_t = 0.0
 var sure = 0.0
@@ -36,6 +39,12 @@ const HUD_CARD_W = 360.0
 var foot_panel: PanelContainer
 var quest_box: PanelContainer
 var vignette: TextureRect
+var party_box: VBoxContainer
+var party_cards: Array = [] # one per hero: {btn, name, hp, todo}
+const HERO_TABS := ['bag', 'item', 'stat', 'skill', 'shop', 'forge', 'forgeitem', 'buff', 'buffitem'] # menus that are about one hero
+const NPC_TABS := ['shop', 'forge', 'forgeitem', 'gacha', 'buff', 'buffitem'] # only open at the market
+var npc_bar: HBoxContainer # the three merchants, shown at the market in place of the skills
+var market_lbls: Array = [] # footer button: icon, name
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -46,6 +55,8 @@ func _ready() -> void:
 	_build_header()
 	_build_footer()
 	_build_pad()
+	_build_party()
+	_build_npc_bar()
 	_build_sheet()
 	_build_modal()
 	W.toasted.connect(show_toast)
@@ -201,12 +212,13 @@ func _build_header() -> void:
 	style_btn(snd_btn, Color(1, 1, 1, .15), 10)
 	snd_btn.add_theme_font_size_override('font_size', 13)
 	row.add_child(snd_btn)
-	for pair in [['#e8375f', 'hp'], ['#9a5cf0', 'xp']]:
+	for pair in [['#e8375f', 'hp'], ['#2f8fe8', 'mp'], ['#9a5cf0', 'xp']]:
 		var holder = Control.new()
-		holder.custom_minimum_size = Vector2(0, 17 if pair[1] == 'hp' else 12)
+		holder.custom_minimum_size = Vector2(0, 16 if pair[1] == 'hp' else 11)
 		var b = bar(Color(pair[0]))
 		b.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 		holder.add_child(b)
+		b.custom_minimum_size = Vector2.ZERO
 		var t = label('', 12 if pair[1] == 'hp' else 9, Color.WHITE)
 		t.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -217,6 +229,8 @@ func _build_header() -> void:
 		v.add_child(holder)
 		if pair[1] == 'hp':
 			hp_bar = b; hp_txt = t
+		elif pair[1] == 'mp':
+			mp_bar = b; mp_txt = t
 		else:
 			xp_bar = b; xp_txt = t
 	quest_lbl = label('', 13, Color('#ffe9a3'))
@@ -227,7 +241,7 @@ func _build_header() -> void:
 	qs.border_width_left = 4; qs.border_color = Color('#ffd23f')
 	qp.add_theme_stylebox_override('panel', qs)
 	qp.add_child(quest_lbl)
-	qp.position = Vector2(8, 88)
+	qp.position = Vector2(8, 100)
 	qp.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(qp)
 	toast_box = PanelContainer.new()
@@ -254,7 +268,7 @@ func _build_footer() -> void:
 	var row = HBoxContainer.new()
 	row.add_theme_constant_override('separation', 5)
 	foot_panel.add_child(row)
-	for k in [['bag', '🎒', 'กระเป๋า', open_bag], ['stat', '🧑', 'ตัวละคร', open_stat], ['skill', '✨', 'สกิล', open_skills], ['map', '🗺️', 'แผนที่', open_map], ['gacha', '🎰', 'กาชา', open_gacha]]:
+	for k in [['bag', '🎒', 'กระเป๋า', open_bag], ['stat', '🧑', 'ตัวละคร', open_stat], ['skill', '✨', 'สกิล', open_skills], ['map', '🗺️', 'แผนที่', open_map], ['market', '🏪', 'ตลาด', market_button]]:
 		var b = btn('', k[3])
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
 		b.custom_minimum_size = Vector2(0, 54)
@@ -270,6 +284,8 @@ func _build_footer() -> void:
 			l.autowrap_mode = TextServer.AUTOWRAP_OFF
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			col_.add_child(l)
+			if k[0] == 'market':
+				market_lbls.append(l)
 		row.add_child(b)
 		foot[k[0]] = _badge(b, Color('#e8375f'))
 
@@ -326,14 +342,16 @@ class CooldownVeil extends Control:
 
 func _build_pad() -> void:
 	pad = HBoxContainer.new()
-	pad.add_theme_constant_override('separation', 7)
+	pad.add_theme_constant_override('separation', 6)
 	pad.alignment = BoxContainer.ALIGNMENT_END
 	add_child(pad)
 	skill_box = HBoxContainer.new()
-	skill_box.add_theme_constant_override('separation', 7)
+	skill_box.add_theme_constant_override('separation', 6)
 	pad.add_child(skill_box)
 	pot_btn = _round_btn('🧪', W.drink)
 	pad.add_child(pot_btn)
+	mpot_btn = _round_btn('💧', W.drink_mp)
+	pad.add_child(mpot_btn)
 	auto_btn = btn('ออโต้', func():
 		G.S.auto = not G.S.auto
 		G.save()
@@ -369,7 +387,7 @@ func skill_bar() -> void:
 	for c in skill_box.get_children():
 		c.queue_free()
 	skill_btns.clear()
-	for i in G.S.slots:
+	for i in G.C.slots:
 		var b: Button
 		if i == null:
 			b = _round_btn('＋', open_skills)
@@ -378,6 +396,274 @@ func skill_bar() -> void:
 			b = _round_btn(G.sk(idx).ic, func(): W.skill(idx))
 		skill_box.add_child(b)
 		skill_btns.append([i, b])
+
+# ---------- market ----------
+func market_button() -> void:
+	close_sheet()
+	if W.in_market():
+		W.leave_market()
+	else:
+		W.to_market()
+	hud()
+
+func _build_npc_bar() -> void:
+	npc_bar = HBoxContainer.new()
+	npc_bar.add_theme_constant_override('separation', 6)
+	npc_bar.visible = false
+	add_child(npc_bar)
+	for k in Data.NPCS:
+		var key: String = k
+		var b = btn('%s %s' % [Data.NPCS[k].ic, Data.NPCS[k].n], func(): open_npc(key))
+		b.add_theme_font_size_override('font_size', 13)
+		style_btn(b, Color('#2a1f66'), 14, Color('#ffd23f'), 2)
+		npc_bar.add_child(b)
+
+func open_npc(k: String) -> void:
+	match k:
+		'shop': open_shop()
+		'forge': open_forge()
+		'gacha': open_gacha()
+		'buff': open_buff()
+
+## a tap (not a drag) on a merchant opens its menu
+func _tap_npc(at: Vector2) -> void:
+	if not W.in_market():
+		return
+	var q: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * at
+	for k in Data.NPCS:
+		if q.distance_to(Vector2(Data.NPCS[k].x, Data.NPCS[k].y - 12)) < 16:
+			Sfx.play(700, .04, 'sine', 900, .02)
+			open_npc(k)
+			return
+
+# ---------- shop ----------
+func open_shop() -> void:
+	var S: Dictionary = G.S
+	sheet_open('shop')
+	h3('🛒 ร้านค้าสวัสดิการ')
+	para('ของจากร้านมีบัพเดียวกันทุกชิ้น: %s' % G.buff_text(Data.SHOP_BUFF), 12, SUB)
+	para('มีเงิน 🪙%d · ของตามเลเวลของ%s (Lv %d)\nของล้ำค่า ตำนาน ชิ้นชุด เข็มขัด สร้อย แหวน ไม่มีขาย ต้องดรอปเท่านั้น' % [S.gold, G.title(), G.shop_lv()], 13, INK)
+	para('เสบียง', 14, INK)
+	for pack in Data.STONE_PACKS:
+		var n: int = pack[0]; var cost: int = pack[1]
+		item_row('💠 หินตีบวก x%d' % n, 'มีอยู่ %d' % S.stone, [btn('🪙%d' % cost, func(): G.buy_supply('stone', n, cost), S.gold < cost)])
+	item_row('🧪 ยาฟื้นพลัง x5', 'มีอยู่ %d' % S.pot, [btn('🪙100', func(): G.buy_supply('pot', 5, 100), S.gold < 100)])
+	var mn: int = Data.MPOT_PACK[0]; var mc: int = Data.MPOT_PACK[1]
+	item_row('💧 ยามานา x%d' % mn, 'ฟื้นมานา %d%% · มีอยู่ %d' % [Data.MPOT * 100, S.mpot], [btn('🪙%d' % mc, func(): G.buy_supply('mpot', mn, mc), S.gold < mc)])
+	_automp_row()
+	for s in Data.SHOP_SLOTS:
+		para('%s %s' % [Data.SLOT[s].ic, Data.SLOT[s].n], 14, INK)
+		for r in 2:
+			_shop_row(s, r)
+
+func _shop_row(s: String, r: int) -> void:
+	var it: Dictionary = G.shop_item(s, r)
+	var cost: int = G.price(it)
+	var small = '%s · %s' % [Data.RAR[r].n, G.stat1(it)]
+	for a in it.af:
+		small += ' · %s +%d' % [Data.AFF[a[0]], a[1]]
+	small += '\n✨ ' + G.buff_text(it.bf)
+	var slot: String = s
+	var rar: int = r
+	item_row(G.iname(it) + ('  ▲ดีกว่า' if G.is_better(it) else ''), small, [btn('🪙%d' % cost, func(): G.buy_item(slot, rar), G.S.gold < cost, '#12a150')])
+	var row: HBoxContainer = sheet_body.get_child(sheet_body.get_child_count() - 1)
+	var ic = gear_icon(it, 40)
+	row.add_child(ic)
+	row.move_child(ic, 0)
+
+## the switch for drinking mana potions without being asked
+func _automp_row() -> void:
+	var on: bool = G.S.automp
+	item_row('ใช้ยามานาอัตโนมัติ', 'ทั้งปาร์ตี้ดื่มเองเมื่อมานาต่ำกว่า 20% (เปลืองยา)', [btn('เปิดอยู่' if on else 'ปิดอยู่', func():
+		G.S.automp = not G.S.automp
+		G.save()
+		G.changed.emit()
+		if sheet_tab == 'shop':
+			open_shop(), false, '#12a150' if on else '#8793a8')])
+
+# ---------- buff keeper ----------
+func open_buff() -> void:
+	sheet_open('buff')
+	h3('✨ ผู้ปลุกบัพ')
+	para('มี 🪙%d · จ่ายทองเพื่อสุ่มบัพใหม่ให้อาวุธและชุด แล้วเลือกว่าจะใช้หรือไม่\nแตะของ (บรรทัดบน = ที่%sใส่)' % [G.S.gold, G.title()], 13, INK)
+	for k in Data.BUFF_SLOTS:
+		var it = G.C.eq[k]
+		if it != null:
+			_buff_row(it)
+	var list: Array = G.S.bag.filter(func(i): return i.s in Data.BUFF_SLOTS)
+	list.sort_custom(func(a, b): return G.power(a) > G.power(b))
+	para('ในกระเป๋า', 13, INK)
+	if list.is_empty():
+		para('ยังไม่มีอาวุธหรือชุด')
+	for it in list:
+		_buff_row(it)
+
+func _buff_row(it: Dictionary) -> void:
+	var id: int = it.id
+	item_row(G.iname(it), '✨ ' + G.buff_text(it.get('bf')), [btn('เลือก', func(): show_buff(id))])
+	var row: HBoxContainer = sheet_body.get_child(sheet_body.get_child_count() - 1)
+	var ic = gear_icon(it, 40)
+	row.add_child(ic)
+	row.move_child(ic, 0)
+
+func show_buff(id: int) -> void:
+	var it = G.find_item(id)
+	if it == null or not it.s in Data.BUFF_SLOTS:
+		open_buff()
+		return
+	sel_item = id
+	sheet_open('buffitem')
+	_item_info(it)
+	var cost: int = G.reroll_cost(it)
+	var offered = pending_bf[1] if pending_bf != null and pending_bf[0] == id else null
+	var bf = it.get('bf')
+	stat_box('บัพตอนนี้: [b]%s[/b]%s' % [G.buff_text(bf), '' if bf == null else ' (สูงสุด %d)' % G.buff_top(bf[0], it.r)])
+	if offered != null:
+		stat_box('[color=#0f7a3a]บัพใหม่: [b]%s[/b] (สูงสุด %d)[/color]' % [G.buff_text(offered), G.buff_top(offered[0], it.r)])
+		btns([btn('✅ ใช้บัพใหม่', func():
+			var take = pending_bf
+			pending_bf = null
+			G.apply_buff(take[0], take[1])
+			show_buff(id), false, '#12a150'),
+			btn('เก็บบัพเดิม', func():
+				pending_bf = null
+				show_buff(id), false, '#8793a8')])
+	sheet_body.add_child(btn('🎲 สุ่มบัพใหม่ · 🪙%d' % cost, func():
+		var got = G.reroll_buff(id)
+		if got != null:
+			pending_bf = [id, got]
+			Sfx.play(600, .5, 'triangle', 1500, .1)
+		show_buff(id), G.S.gold < cost, '#8a3fd0'))
+	para('มี 🪙%d%s' % [G.S.gold, ' · สุ่มอีกครั้งจะทิ้งบัพใหม่ที่ยังไม่ได้เลือก' if offered != null else ''], 13, INK)
+	btns([btn('กลับ', open_buff)])
+
+# ---------- forge ----------
+func open_forge() -> void:
+	var S: Dictionary = G.S
+	sheet_open('forge')
+	h3('⚒️ ช่างตีบวก')
+	para('มี 🪙%d 💠%d · หินซื้อได้ที่ร้านค้า\nแตะของที่จะตีบวก (บรรทัดบน = ที่%sใส่)' % [S.gold, S.stone, G.title()], 13, INK)
+	var worn = []
+	for k in Data.SLOT_ORDER:
+		var it = G.C.eq[k]
+		if it != null:
+			var id: int = it.id
+			worn.append(cell(it, func(): show_forge(id)))
+	grid(worn)
+	var list: Array = S.bag.duplicate()
+	list.sort_custom(func(a, b): return G.power(a) > G.power(b))
+	var cells = []
+	for it in list:
+		var id: int = it.id
+		cells.append(cell(it, func(): show_forge(id)))
+	para('ในกระเป๋า', 13, INK)
+	if cells.is_empty():
+		para('ยังไม่มีของ')
+	else:
+		grid(cells)
+
+func show_forge(id: int, msg := '') -> void:
+	var it = G.find_item(id)
+	if it == null:
+		open_forge()
+		return
+	sel_item = id
+	sheet_open('forgeitem')
+	_item_info(it)
+	var res = para(msg, 18, INK)
+	res.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var c = G.up_cost(it)
+	var maxed: bool = it.plus >= 10
+	var ft = 'ตีบวกสูงสุดแล้ว' if maxed else '⚒️ ตีบวก +%d · สำเร็จ %d%%\n🪙%d 💠%d%s' % [it.plus + 1, Data.RATE[it.plus], c.gold, c.stone, ' · พลาดแล้วลด 1' if it.plus >= 6 else '']
+	sheet_body.add_child(btn(ft, func(): _forge(id), maxed or G.S.gold < c.gold or G.S.stone < c.stone, '#f08a00'))
+	para('มี 🪙%d 💠%d' % [G.S.gold, G.S.stone], 13, INK)
+	var back = [btn('กลับ', open_forge)]
+	if not maxed and G.S.stone < c.stone:
+		back.append(btn('🛒 ไปซื้อหิน', open_shop, false, '#12a150'))
+	btns(back)
+
+# ---------- party ----------
+## what is waiting for hero h: promotion, unspent points, or better gear in the bag
+func todo(h: Dictionary) -> String:
+	return G.as_hero(h, func():
+		var t = '🎖️' if G.can_advance() else ''
+		if h.pts > 0:
+			t += '✚'
+		if G.S.bag.any(func(it): return G.is_better(it)):
+			t += '▲'
+		return t)
+
+## the four heroes down the left side; tap one to steer and upgrade it
+func _build_party() -> void:
+	party_box = VBoxContainer.new()
+	party_box.add_theme_constant_override('separation', 5)
+	party_box.visible = false
+	add_child(party_box)
+	for i in Data.JOB_ORDER.size():
+		var b = btn('', func(): W.select(i); hud())
+		b.custom_minimum_size = Vector2(88, 48)
+		var v = VBoxContainer.new()
+		v.add_theme_constant_override('separation', 1)
+		v.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		v.offset_left = 6; v.offset_right = -6; v.offset_top = 3; v.offset_bottom = -5
+		v.mouse_filter = MOUSE_FILTER_IGNORE
+		b.add_child(v)
+		var l = label('', 12, Color.WHITE)
+		l.autowrap_mode = TextServer.AUTOWRAP_OFF
+		v.add_child(l)
+		var hp = bar(Color('#e8375f'))
+		hp.custom_minimum_size = Vector2(0, 7)
+		hp.mouse_filter = MOUSE_FILTER_IGNORE
+		v.add_child(hp)
+		var mp = bar(Color('#2f8fe8'))
+		mp.custom_minimum_size = Vector2(0, 4)
+		mp.mouse_filter = MOUSE_FILTER_IGNORE
+		v.add_child(mp)
+		party_box.add_child(b)
+		party_cards.append({btn = b, name = l, hp = hp, mp = mp, todo = _badge(b, Color('#12a150')), on = -1})
+
+func _party_hud() -> void:
+	for i in party_cards.size():
+		var c: Dictionary = party_cards[i]
+		var h: Dictionary = W.party[i]
+		var st: Dictionary = G.as_hero(h.c, func():
+			var me = W.H
+			W.H = h # running buffs change the maximum
+			var v = G.stats()
+			W.H = me
+			return v)
+		c.hp.max_value = st.hp
+		c.hp.value = max(0, h.hp)
+		c.mp.max_value = st.mp
+		c.mp.value = h.mp
+		var down: bool = h.down > 0
+		c.name.text = '%s %s' % [Data.JOBS[h.c.job].ic, ('ฟื้น %d' % ceili(h.down)) if down else 'Lv%d' % h.c.lv]
+		c.btn.modulate = Color(.6, .6, .6) if down else Color.WHITE
+		var on = int(i == W.lead)
+		if c.on != on:
+			c.on = on
+			style_btn(c.btn, Color('#4a3aa8') if on else Color('#1b1650d0'), 10, Color('#ffe45c') if on else Color('#5a50b0'), 2)
+		_set_badge(c.todo, todo(h.c))
+
+## the row of heroes on top of a hero menu
+func hero_tabs(tab: String) -> void:
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override('separation', 5)
+	for i in Data.JOB_ORDER.size():
+		var h: Dictionary = G.S.heroes[Data.JOB_ORDER[i]]
+		var b = btn('%s %d %s' % [Data.JOBS[h.job].ic, h.lv, todo(h)], func():
+			W.select(i)
+			if tab == 'item':
+				show_item(sel_item)
+			elif tab == 'forgeitem':
+				open_forge()
+			elif tab == 'buffitem':
+				open_buff())
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.add_theme_font_size_override('font_size', 12)
+		style_btn(b, BLUE if i == W.lead else Color('#8793a8'), 10)
+		row.add_child(b)
+	sheet_body.add_child(row)
 
 func _build_sheet() -> void:
 	sheet = PanelContainer.new()
@@ -426,12 +712,15 @@ func _stage_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		if e.pressed:
 			close_sheet()
+			press_at = e.position
 			joy_origin = e.position
 			joy_vec = Vector2.ZERO
 			W.joy = {x = 0.0, y = 0.0, mag = 0.0}
 		else:
 			joy_origin = null
 			W.joy = null
+			if e.position.distance_to(press_at) < 12:
+				_tap_npc(stage.get_global_transform() * e.position)
 		stage.queue_redraw()
 	elif e is InputEventMouseMotion and joy_origin != null:
 		var d: Vector2 = e.position - joy_origin
@@ -475,23 +764,39 @@ func _process(dt: float) -> void:
 		head_style.set_border_width_all(0); head_style.border_width_bottom = 2
 	var left = head.offset_left + (0 if wide else 8)
 	quest_box.position = Vector2(left, head.offset_top + head.size.y + 6)
+	party_box.visible = W.running
+	party_box.position = Vector2(left, quest_box.position.y + quest_box.size.y + 6)
 	if fps_lbl != null:
-		fps_lbl.get_parent().position = Vector2(left, quest_box.position.y + quest_box.size.y + 6)
+		fps_lbl.get_parent().position = Vector2(left + party_box.size.x + 6, quest_box.position.y + quest_box.size.y + 6)
 	pad.position = Vector2(col.y - pad.size.x - 8, size.y - pad.size.y - foot_panel.size.y - 10)
 	auto_btn.position = Vector2(col.y - auto_btn.size.x - 8, pad.position.y - auto_btn.size.y - 8)
+	# at the market nobody fights: the skills make way for the merchants
+	var market: bool = W.running and W.in_market()
+	pad.visible = not market
+	auto_btn.visible = not market
+	npc_bar.visible = market and not sheet.visible
+	npc_bar.position = Vector2((col.x + col.y - npc_bar.size.x) / 2, size.y - npc_bar.size.y - foot_panel.size.y - 10)
+	if not W.in_market() and sheet.visible and sheet_tab in NPC_TABS:
+		close_sheet()
+	market_lbls[0].text = '↩️' if market else '🏪'
+	market_lbls[1].text = 'กลับ' if market else 'ตลาด'
 
 func hud() -> void:
 	var S: Dictionary = G.S
+	var C: Dictionary = G.C
 	var s = G.stats()
-	lbl_lv.text = str(S.lv)
+	_party_hud()
+	lbl_lv.text = str(C.lv)
 	lbl_gold.text = '🪙 %d' % S.gold
 	lbl_stone.text = '💠 %d' % S.stone
 	lbl_tk.text = '🎟️ %d' % S.tk
 	hp_bar.max_value = s.hp; hp_bar.value = max(0, W.H.hp)
 	hp_txt.text = '%d/%d' % [ceili(W.H.hp), s.hp]
-	var need = G.need(S.lv)
-	xp_bar.max_value = need; xp_bar.value = S.xp
-	xp_txt.text = 'EXP %d%%' % floori(S.xp * 100.0 / need)
+	mp_bar.max_value = s.mp; mp_bar.value = W.H.mp
+	mp_txt.text = 'MP %d/%d' % [floori(W.H.mp), s.mp]
+	var need = G.need(C.lv)
+	xp_bar.max_value = need; xp_bar.value = C.xp
+	xp_txt.text = 'EXP %d%%' % floori(C.xp * 100.0 / need)
 	if W.dun != null:
 		var d: Dictionary = Data.DUN[W.dun.i]
 		quest_lbl.text = '🏫 %s ชั้น %d%s · %s' % [d.n, W.dun.f, ('/%d' % d.floors) if d.floors < 999 else '', 'ขึ้นบันได' if W.dun.clear else 'เหลือ %d ตัว' % W.M.size()]
@@ -507,21 +812,25 @@ func hud() -> void:
 		var b: Button = pair[1]
 		var cd: Label = b.get_node('cd')
 		var lock: bool = not G.sk_open(i)
-		b.modulate.a = .6 if lock else 1.0
+		var dry: bool = not lock and W.H.mp < G.sk_mp(i)
+		b.modulate = Color(.55, .65, 1.0, .75) if dry else Color(1, 1, 1, .6 if lock else 1.0)
 		var veil: CooldownVeil = b.get_node('veil')
 		var left_cd: float = W.H.cd[i]
 		veil.total = max(veil.total, left_cd) if left_cd > 0 else 0.0
 		veil.set_frac(1.0 if lock else left_cd / veil.total if left_cd > 0 else 0.0)
 		cd.visible = lock or left_cd > 0
-		cd.text = ('🎖️' if S.lv >= Data.SKILLS[i].lv else 'Lv%d' % Data.SKILLS[i].lv) if lock else str(ceili(left_cd))
+		cd.text = ('🎖️' if C.lv >= Data.SKILLS[i].lv else 'Lv%d' % Data.SKILLS[i].lv) if lock else str(ceili(left_cd))
 	if pot_count == null:
 		pot_count = _badge(pot_btn, Color('#e8375f'))
 	_set_badge(pot_count, str(S.pot))
+	if mpot_count == null:
+		mpot_count = _badge(mpot_btn, Color('#2f8fe8'))
+	_set_badge(mpot_count, str(S.mpot))
 	auto_btn.text = 'ออโต้ ✓' if S.auto else 'ออโต้'
 	style_btn(auto_btn, Color('#12a150') if S.auto else Color('#5b6b8c'), 22)
-	var p = G.sk_pts()
-	_set_badge(foot.skill, str(p) if p > 0 else '')
-	_set_badge(foot.stat, ('🎖️' if G.can_advance() else '') + (str(S.pts) if S.pts else ''))
+	var can_learn: bool = C.slots.any(func(i): return i != null and G.can_up(i))
+	_set_badge(foot.skill, '▲' if can_learn else '', '#b0218a')
+	_set_badge(foot.stat, ('🎖️' if G.can_advance() else '') + (str(C.pts) if C.pts else ''))
 	_set_badge(foot.bag, '▲' if S.bag.any(func(it): return G.is_better(it)) else '', '#12a150')
 
 func show_toast(t: String, c: Color) -> void:
@@ -548,6 +857,8 @@ func sheet_open(tab: String) -> void:
 		c.queue_free()
 	var top = HBoxContainer.new()
 	sheet_body.add_child(top)
+	if tab in HERO_TABS:
+		hero_tabs(tab)
 	sheet.visible = true
 	if keep_scroll:
 		await get_tree().process_frame
@@ -626,12 +937,15 @@ func _refresh_sheet() -> void:
 		'skill': open_skills()
 		'map': open_map()
 		'gacha': open_gacha()
+		'shop': open_shop()
+		'forge': open_forge()
+		'buff': open_buff()
 		'pick': draw_pick()
 
 var _last_slots = []
 func skill_bar_if_changed() -> void:
-	var key = G.S.slots.duplicate()
-	key.append(G.S.job) # the icons change with the class
+	var key = G.C.slots.duplicate()
+	key.append(G.C.job) # the icons change with the class
 	if _last_slots != key:
 		_last_slots = key
 		skill_bar()
@@ -715,22 +1029,22 @@ class HeroPreview extends Control:
 		p.scale(z, z)
 		p.oval(0, 0, 15, 5, '#0007')
 		p.ellipse_line(0, 0, 17, 6, Data.TIER_COL[G.tier()], 1.2)
-		Art.body(p, G.S.eq.a, t, false, false, G.S.eq.h, G.S.eq.g, G.S.eq.f)
-		var job: String = G.S.get('job', 'sword')
+		Art.body(p, G.C.eq.a, t, false, false, G.C.eq.h, G.C.eq.g, G.C.eq.f)
+		var job: String = G.C.job
 		p.translate(7, -15)
 		if job == 'bow':
 			p.translate(5, 1); p.rotate(-.2)
 		else:
 			p.rotate(-1.25 if job == 'mage' else -.75)
-		Art.weapon(p, G.S.eq.w, t, job)
-		Art.hand(p, G.S.eq.g)
+		Art.weapon(p, G.C.eq.w, t, job)
+		Art.hand(p, G.C.eq.g)
 		p.end()
 
 ## one equipment slot: the worn item, or a faded picture of what goes there
 func slot_cell(k: String) -> Control:
 	var box = VBoxContainer.new()
 	box.add_theme_constant_override('separation', 0)
-	var it = G.S.eq[k]
+	var it = G.C.eq[k]
 	var b: Button
 	if it != null:
 		var id: int = it.id
@@ -765,7 +1079,7 @@ func equip_panel() -> void:
 		cols.append(v)
 	var mid = VBoxContainer.new()
 	mid.size_flags_horizontal = SIZE_EXPAND_FILL
-	var who = label('%s %s · Lv %d' % [G.job().ic, G.title(), G.S.lv], 13, Color(Data.TIER_COL[G.tier()]))
+	var who = label('%s %s · Lv %d' % [G.job().ic, G.title(), G.C.lv], 13, Color(Data.TIER_COL[G.tier()]))
 	who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	mid.add_child(who)
 	var hero = HeroPreview.new()
@@ -831,7 +1145,7 @@ func open_bag() -> void:
 	btns([btn('⚡ ใส่ของดีที่สุด', G.equip_best, not S.bag.any(func(i): return G.is_better(i)), '#12a150'),
 		btn('☑️ เลือกย่อยหลายชิ้น', open_pick, false, '#d6204a')])
 	filter_tabs()
-	para('ในกระเป๋า (▲ = ดีกว่าที่ใส่)')
+	para('กระเป๋ากลางของปาร์ตี้ (▲ = ดีกว่าที่%sใส่)' % G.title())
 	var list: Array = S.bag.filter(func(i): return bag_filter == '' or i.s == bag_filter)
 	list.sort_custom(func(a, b): return G.power(a) > G.power(b))
 	var cells = []
@@ -847,25 +1161,39 @@ func open_bag() -> void:
 			G.S.salv = (G.S.salv + 1) % 3
 			G.save(); open_bag())])
 
-func show_item(id: int, msg := '') -> void:
+func show_item(id: int) -> void:
 	var it = G.find_item(id)
 	if it == null:
 		open_bag()
 		return
 	sel_item = id
 	sheet_open('item')
-	var cur = G.S.eq[it.s]
+	_item_info(it)
+	var hint = para('⚒️ ตีบวกได้ที่ช่างตีบวกในตลาด', 13, SUB)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var row = []
+	if not G.is_eq(it):
+		row.append(btn('สวมใส่', func(): G.equip(id); open_bag()))
+		row.append(btn('ขาย/ย่อย ' + G.salv_text(G.salv_val(it)), func(): G.salv_one(id); open_bag(), false, '#d6204a'))
+	row.append(btn('กลับ', open_bag))
+	btns(row)
+
+## name, numbers and a big animated picture of one item
+func _item_info(it: Dictionary) -> void:
+	var cur = G.C.eq[it.s]
 	h3(Data.SLOT[it.s].ic + ' ' + G.iname(it), INK if it.r == 0 else Color(Data.RAR[it.r].c).darkened(.3))
 	para('%s · เลเวลของ %d' % [Data.RAR[it.r].n, it.lv])
 	var t = '[b]%s[/b]' % G.stat1(it)
 	for a in it.af:
 		t += '\n◆ %s +%d' % [Data.AFF[a[0]], a[1]]
+	if it.has('bf'):
+		t += '\n[color=#7a2fb0]✨ บัพ: %s[/color]' % G.buff_text(it.bf)
 	if it.has('set'):
 		var d: Dictionary = Data.SETS[it.set]
 		var n = G.set_n(it.set)
 		t += '\n[color=%s][b]◈ ชุด%s[/b] · ใส่อยู่ %d/3[/color]\n%s 2 ชิ้น: %s\n%s 3 ชิ้น: %s' % [Color(d.c).darkened(.35).to_html(false), d.n, mini(n, 3), '✅' if n >= 2 else '▫️', d.t2, '✅' if n >= 3 else '▫️', d.t3]
 	if not G.is_eq(it) and cur != null:
-		t += '\n[color=#667788][font_size=12]ที่ใส่อยู่: %s · %s[/font_size][/color]' % [G.iname(cur), G.stat1(cur)]
+		t += '\n[color=#667788][font_size=12]ที่ใส่อยู่: %s · %s%s[/font_size][/color]' % [G.iname(cur), G.stat1(cur), ' · ✨ ' + G.buff_text(cur.bf) if cur.has('bf') else '']
 	stat_box(t)
 	forge_view = ForgeView.new()
 	forge_view.it = it
@@ -879,19 +1207,6 @@ func show_item(id: int, msg := '') -> void:
 	var at = '✦ ' + names[p] + (' · ถึง +%d ได้ “%s”' % [nx[p], names[p + 1]] if p < 4 else ' · ระดับสูงสุด')
 	var al = para(at, 13, INK)
 	al.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var res = para(msg, 18, INK)
-	res.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var c = G.up_cost(it)
-	var maxed: bool = it.plus >= 10
-	var ft = 'ตีบวกสูงสุดแล้ว' if maxed else '⚒️ ตีบวก +%d · สำเร็จ %d%%\n🪙%d 💠%d%s' % [it.plus + 1, Data.RATE[it.plus], c.gold, c.stone, ' · พลาดแล้วลด 1' if it.plus >= 6 else '']
-	var fb = btn(ft, func(): _forge(id), maxed or G.S.gold < c.gold or G.S.stone < c.stone, '#f08a00')
-	sheet_body.add_child(fb)
-	var row = []
-	if not G.is_eq(it):
-		row.append(btn('สวมใส่', func(): G.equip(id); open_bag()))
-		row.append(btn('ย่อย 💠%d' % G.salv_val(it), func(): G.salv_one(id); open_bag(), false, '#d6204a'))
-	row.append(btn('กลับ', open_bag))
-	btns(row)
 
 func _forge(id: int) -> void:
 	var r = G.forge(id)
@@ -902,7 +1217,7 @@ func _forge(id: int) -> void:
 	for ms in [.3, .65, 1.0]:
 		get_tree().create_timer(ms).timeout.connect(func(): if view == forge_view: Sfx.play(1400, .09, 'square', 500, .08))
 	await get_tree().create_timer(1.2).timeout
-	if view != forge_view or sheet_tab != 'item' or sel_item != id:
+	if view != forge_view or sheet_tab != 'forgeitem' or sel_item != id:
 		return
 	var it = G.find_item(id)
 	if r.ok:
@@ -913,8 +1228,8 @@ func _forge(id: int) -> void:
 	else:
 		Sfx.play(180, .6, 'sawtooth', 50, .14)
 	await get_tree().create_timer(1.4).timeout
-	if view == forge_view and sheet_tab == 'item' and sel_item == id:
-		show_item(id, ('✨ สำเร็จ! +%d' % it.plus) if r.ok else '💥 พลาด!')
+	if view == forge_view and sheet_tab == 'forgeitem' and sel_item == id:
+		show_forge(id, ('✨ สำเร็จ! +%d' % it.plus) if r.ok else '💥 พลาด!')
 
 class ForgeView extends Control:
 	var it: Dictionary
@@ -1024,13 +1339,15 @@ func draw_pick() -> void:
 		if not list.any(func(i): return i.id == id):
 			picked.erase(id)
 	var chosen = list.filter(func(i): return picked.has(i.id))
-	var gain = 0
+	var gain = {gold = 0, stone = 0}
 	var risk = 0
 	for i in chosen:
-		gain += G.salv_val(i)
+		var v = G.salv_val(i)
+		gain.gold += v.gold
+		gain.stone += v.stone
 		if i.r >= 2 or G.keep(i):
 			risk += 1
-	h3('เลือกย่อย %d/%d' % [list.size(), Data.BAG])
+	h3('เลือกขาย/ย่อย %d/%d' % [list.size(), Data.BAG])
 	para('แตะของเพื่อเลือก หรือเลือกยกกลุ่ม (ข้ามของตีบวกและของที่ดีกว่าที่ใส่)')
 	var chips = HFlowContainer.new()
 	for r in 4:
@@ -1063,7 +1380,7 @@ func draw_pick() -> void:
 		grid(cells)
 	if armed:
 		para('มีของล้ำค่า ตำนาน ตีบวก หรือดีกว่าที่ใส่ %d ชิ้น กดอีกครั้งเพื่อยืนยัน' % risk, 13, Color('#d6204a'))
-	btns([btn('%s %d ชิ้น · 💠%d' % ['ยืนยันย่อย' if armed else 'ย่อย', chosen.size(), gain], func(): _salv_picked(risk), chosen.is_empty(), '#d6204a'), btn('กลับ', open_bag)])
+	btns([btn('%s %d ชิ้น · %s' % ['ยืนยัน' if armed else 'ขาย/ย่อย', chosen.size(), G.salv_text(gain)], func(): _salv_picked(risk), chosen.is_empty(), '#d6204a'), btn('กลับ', open_bag)])
 
 func _pick_group(r: int) -> void:
 	var g: Array = G.S.bag.filter(func(i): return (r < 0 or i.r == r) and not G.keep(i))
@@ -1088,10 +1405,10 @@ func _salv_picked(risk: int) -> void:
 
 # ---------- stats ----------
 func open_stat() -> void:
-	var S: Dictionary = G.S
+	var C: Dictionary = G.C
 	var s = G.stats()
 	sheet_open('stat')
-	h3('%s %s Lv %d' % [G.job().ic, G.title(), S.lv])
+	h3('%s %s Lv %d' % [G.job().ic, G.title(), C.lv])
 	# class advancement
 	var tr: int = G.tier()
 	if tr < 2:
@@ -1113,15 +1430,18 @@ func open_stat() -> void:
 	if not sets.is_empty():
 		stat_box('\n'.join(sets))
 	stat_box('พลังโจมตี [b]%d[/b] · พลังชีวิต [b]%d[/b]\nคริติคอล [b]%d%%[/b] · ความเร็วตี [b]%+d%%[/b]\nป้องกัน [b]%d[/b] (ลดดาเมจ %d%%) · ดูดเลือด [b]%s%%[/b]' % [s.atk, s.hp, s.crit, s.spd, s.def, round(G.reduction(s.def) * 100), str(snappedf(s.leech, .1))])
-	para('แต้มคงเหลือ %d' % S.pts, 14, INK)
+	stat_box('มานา [b]%d[/b] · ฟื้น [b]%.1f[/b] ต่อวินาที' % [s.mp, s.mregen])
+	para('แต้มคงเหลือ %d' % C.pts, 14, INK)
 	for k in [['str', '💪 พลัง', 'โจมตี +3'], ['vit', '❤️ กายา', 'ชีวิต +24 ป้องกัน +0.6'], ['agi', '🌪️ ว่องไว', 'คริ +0.8% ความเร็ว +2%']]:
 		var key: String = k[0]
-		item_row('%s %d' % [k[1], S[key]], k[2], [btn('+1', func(): G.add_pt(key, 1), S.pts < 1), btn('+5', func(): G.add_pt(key, 5), S.pts < 5)])
-	btns([btn('แจกแต้มอัตโนมัติ', G.auto_pts, S.pts < 1)])
-	btns([btn('🔁 เปลี่ยนตัวละคร', _to_select), btn('ลบตัวละครนี้', _reset, false, '#d6204a')])
+		item_row('%s %d' % [k[1], C[key]], k[2], [btn('+1', func(): G.add_pt(key, 1), C.pts < 1), btn('+5', func(): G.add_pt(key, 5), C.pts < 5)])
+	btns([btn('แจกแต้มอัตโนมัติ', G.auto_pts, C.pts < 1)])
+	_automp_row()
+	pet_rows()
+	btns([btn('🏠 กลับหน้าแรก', _to_menu), btn('เริ่มปาร์ตี้ใหม่', _reset, false, '#d6204a')])
 
-## save, stop the world and go back to the character select screen
-func _to_select() -> void:
+## save, stop the world and go back to the start screen
+func _to_menu() -> void:
 	G.save()
 	W.running = false
 	close_sheet()
@@ -1131,34 +1451,250 @@ func _reset() -> void:
 	var now = Time.get_ticks_msec() / 1000.0
 	if now - sure > 3:
 		sure = now
-		W.toast('แตะอีกครั้งเพื่อลบตัวละคร', '#ff9a9a')
+		W.toast('แตะอีกครั้งเพื่อลบทั้งปาร์ตี้แล้วเริ่มใหม่', '#ff9a9a')
 		return
-	G.delete_save(G.S.job)
 	W.reset_all()
-	G.save()
-	skill_bar()
+	skill_bar_if_changed()
 	close_sheet()
 
-# ---------- skills ----------
-func open_skills() -> void:
+## the pets owned (shared by the party), with the one that is following
+func pet_rows() -> void:
 	var S: Dictionary = G.S
-	var p = G.sk_pts()
+	para('สัตว์เลี้ยง (ได้ซ้ำ = เลเวลขึ้น สูงสุด 10)', 14, INK)
+	for k in Data.PETS:
+		if not S.pets.has(k):
+			continue
+		var d: Dictionary = Data.PETS[k]
+		var key: String = k
+		item_row('%s %s Lv%d' % [d.ic, d.n, G.pet_lv(k)], d.t + ' เพิ่มขึ้นตามเลเวล · ช่วยโจมตี', [btn('ใช้อยู่' if S.pet == k else 'พาไป', func(): G.S.pet = key; G.save(); G.changed.emit(), S.pet == k)])
+	if S.pets.is_empty():
+		para('ยังไม่มี ลองสุ่มกาชาที่ตลาด')
+
+# ---------- skills ----------
+var skill_page = 'act' # 'act' = skills used in a fight, 'pas' = passives
+var sel_skill = 0
+var sel_pas = 'might'
+
+func _dark(pad := 8, border := Color.TRANSPARENT, bw := 0) -> VBoxContainer:
+	var pc = PanelContainer.new()
+	pc.add_theme_stylebox_override('panel', sb(Color('#0e1433'), 14, pad, border, bw))
+	var v = VBoxContainer.new()
+	v.add_theme_constant_override('separation', 6)
+	pc.add_child(v)
+	sheet_body.add_child(pc)
+	return v
+
+func _centred(t: String, size: int, color: Color) -> Label:
+	var l = label(t, size, color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
+
+## a square button with a big icon and a small line under it
+func _tile(ic: String, under: String, color: Color, on: bool, cb: Callable, dim := false, corner := '') -> Button:
+	var b = btn('', cb)
+	b.custom_minimum_size = Vector2(56, 62)
+	b.size_flags_horizontal = SIZE_EXPAND_FILL
+	style_btn(b, Color('#2f2a78') if on else Color('#1b2552'), 14, Color('#ffe45c') if on else color, 3 if on else 2)
+	var v = VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override('separation', -3)
+	v.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	v.mouse_filter = MOUSE_FILTER_IGNORE
+	v.modulate.a = .4 if dim else 1.0
+	for part in [[ic, 25], [under, 10]]:
+		var l = _centred(part[0], part[1], Color.WHITE)
+		l.autowrap_mode = TextServer.AUTOWRAP_OFF
+		l.mouse_filter = MOUSE_FILTER_IGNORE
+		v.add_child(l)
+	b.add_child(v)
+	if corner != '':
+		var c = label(corner, 11, Color('#4dff8a'))
+		c.autowrap_mode = TextServer.AUTOWRAP_OFF
+		c.position = Vector2(5, 1)
+		c.mouse_filter = MOUSE_FILTER_IGNORE
+		b.add_child(c)
+	return b
+
+## level shown as a row of small blocks
+func _pips(l: int, top: int, color: Color) -> Control:
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override('separation', 3)
+	for i in top:
+		var r = ColorRect.new()
+		r.color = color if i < l else Color(1, 1, 1, .15)
+		r.custom_minimum_size = Vector2(0, 7)
+		r.size_flags_horizontal = SIZE_EXPAND_FILL
+		row.add_child(r)
+	return row
+
+func _pick_skill(i: int) -> void:
+	sel_skill = i
+	open_skills()
+
+func _pick_pas(k: String) -> void:
+	sel_pas = k
+	open_skills()
+
+func open_skills() -> void:
+	var col_ = Color(Data.JCOL[G.C.job])
 	sheet_open('skill')
-	h3('สกิล' + G.title())
-	para('แต้มสกิล %d (ได้ 1 แต้มต่อเลเวล) · ใส่ได้ 4 ท่า ออโต้ใช้ตามช่อง' % p)
-	for i in Data.SKILLS.size():
-		var k: Dictionary = G.sk(i)
-		var open: bool = G.sk_open(i)
-		var l = G.skl(i)
-		var on: bool = S.slots.has(i)
-		var right = []
-		if open:
-			right.append(btn('อัป' if l < Data.SKMAX else 'MAX', func(): G.up_skill(i), not (p > 0 and l < Data.SKMAX)))
-			right.append(btn('ใส่แล้ว' if on else 'ใส่', func(): G.toggle_slot(i), false, '#12a150' if on else '#8793a8'))
+	h3('%s สกิล%s' % [G.job().ic, G.title()])
+	var bar_ = HBoxContainer.new()
+	bar_.add_theme_constant_override('separation', 6)
+	sheet_body.add_child(bar_)
+	for p in [['act', '⚔️ สกิลใช้งาน'], ['pas', '🔰 ติดตัว']]:
+		var key: String = p[0]
+		var b = btn(p[1], func():
+			skill_page = key
+			open_skills())
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		style_btn(b, BLUE if skill_page == key else Color('#8793a8'), 12)
+		bar_.add_child(b)
+	var own: int = G.books_of(-1) if skill_page == 'pas' else G.books_of(sel_skill)
+	var books = btn('📖 %d' % own, func(): W.toast('แต่ละท่ามีสมุดของตัวเอง ติดตัวใช้ตำราอาชีพ · ท่าที่ใส่อยู่ดรอปบ่อยกว่า', '#ffd8ff'), false, '#6b2f8f')
+	books.custom_minimum_size = Vector2(54, 0)
+	bar_.add_child(books)
+	if skill_page == 'act':
+		_active_page(col_)
+	else:
+		_passive_page(col_)
+	var spent: int = G.books_spent()
+	var reset = btn('ล้างบิลด์ · คืน 📖%d · 🪙%d' % [spent, G.reset_cost()], G.reset_build, spent == 0 or G.S.gold < G.reset_cost(), '#8a2a4a')
+	if skill_page == 'act':
+		var can: bool = G.C.slots.any(func(i): return i != null and G.can_up(i))
+		btns([btn('⚡ อัปท่าที่ใส่อัตโนมัติ', G.auto_skill_up, not can, '#12a150'), reset])
+	else:
+		btns([reset])
+
+func _active_page(col_: Color) -> void:
+	var C: Dictionary = G.C
+	# the four skills in use
+	var top = _dark(8)
+	top.add_child(_centred('ท่าที่ใส่ (ออโต้ใช้ตามลำดับ)', 11, Color('#aebbe8')))
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override('separation', 6)
+	top.add_child(row)
+	for n in 4:
+		var i = C.slots[n]
+		if i == null:
+			row.add_child(_tile('＋', 'ว่าง', Color('#45528c'), false, func(): pass, true))
 		else:
-			right.append(label('🔒', 18))
-		item_row('%s %s %s' % [k.ic, k.n, ('Lv%d' % l) if open else ''], G.skill_desc(i, l) if open else 'ปลดเมื่อ%s · %s' % [G.sk_need(i), G.skill_desc(i, 1)], right, not open)
-	btns([btn('อัปอัตโนมัติ (ท่าที่ใส่)', G.auto_skill_pts, p < 1), btn('คืนแต้ม (ฟรี)', func(): G.S.sk = {}; G.save(); G.changed.emit(), false, '#d6204a')])
+			var idx: int = i
+			var r: String = G.rune(idx)
+			row.add_child(_tile(G.sk(idx).ic, 'Lv%d %s' % [G.skl(idx), Data.RUNES[r].ic if r != '' else ''], col_, sel_skill == idx, func(): _pick_skill(idx)))
+	# every skill
+	var g = GridContainer.new()
+	g.columns = 5
+	g.add_theme_constant_override('h_separation', 5)
+	g.add_theme_constant_override('v_separation', 5)
+	for i in Data.SKILLS.size():
+		var idx: int = i
+		var open: bool = G.sk_open(i)
+		var mark = ('▲' if G.can_up(i) else '') + (' ✓' if C.slots.has(i) else '')
+		g.add_child(_tile(G.sk(i).ic, ('Lv%d 📖%d' % [G.skl(i), G.books_of(i)]) if open else '🔒', col_ if open else Color('#45528c'), sel_skill == i, func(): _pick_skill(idx), not open, mark))
+	_dark(8).add_child(g)
+	_skill_detail(col_)
+
+func _skill_detail(col_: Color) -> void:
+	var i: int = sel_skill
+	var k: Dictionary = G.sk(i)
+	var open: bool = G.sk_open(i)
+	var l: int = G.skl(i)
+	var box = _dark(10, col_, 2)
+	var head_ = _centred('%s %s  Lv %d/%d' % [k.ic, k.n, l, Data.SKMAX], 17, col_)
+	box.add_child(head_)
+	box.add_child(_pips(l, Data.SKMAX, col_))
+	box.add_child(label(G.skill_desc(i, l), 13, Color.WHITE))
+	if open and l < Data.SKMAX:
+		box.add_child(label('เลเวลถัดไป: ' + G.skill_desc(i, l + 1), 11, Color('#8fe8a8')))
+	box.add_child(label('คูลดาวน์ %.1f วิ · ใช้มานา %d' % [G.sk_cooldown(i), G.sk_mp(i)], 11, Color('#8fd0ff')))
+	if not open:
+		box.add_child(_centred('🔒 ปลดเมื่อ ' + G.sk_need(i), 13, Color('#ffcf8a')))
+		return
+	if l < Data.SKMAX:
+		_book_line(box, i, G.sk_cost(i))
+	var acts = HBoxContainer.new()
+	acts.add_theme_constant_override('separation', 6)
+	box.add_child(acts)
+	var up = btn('สูงสุดแล้ว' if l >= Data.SKMAX else '▲ อัป · 📖%d' % G.sk_cost(i), func(): G.up_skill(i), not G.can_up(i), '#e08a00')
+	var on: bool = G.C.slots.has(i)
+	var eq = btn('ถอดออก' if on else 'ใส่ใช้งาน', func(): G.toggle_slot(i), false, '#8793a8' if on else '#12a150')
+	for b in [up, eq]:
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		acts.add_child(b)
+	# paths
+	var ready: bool = l >= Data.RUNE_LV
+	box.add_child(label('สายของสกิล (เลือกได้ 1 · เปลี่ยนฟรี)' if ready else '🔒 เลือกสายได้เมื่อสกิลถึง Lv %d' % Data.RUNE_LV, 12, Color('#ffe9a3')))
+	for key in G.rune_list(i):
+		var r: Dictionary = Data.RUNES[key]
+		var rk: String = key
+		var chosen: bool = ready and G.rune(i) == key
+		var b = btn('%s %s%s\n%s' % [r.ic, r.n, '  ✓' if chosen else '', r.t], func(): G.set_rune(i, rk), not ready)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.add_theme_font_size_override('font_size', 12)
+		style_btn(b, Color('#1f6a4a') if chosen else Color('#232c60'), 10, Color('#4dff8a') if chosen else Color('#45528c'), 2)
+		box.add_child(b)
+
+## "which book, how many I have" with the button that trades others for it
+func _book_line(box: VBoxContainer, i: int, need: int) -> void:
+	var have: int = G.books_of(i)
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override('separation', 6)
+	box.add_child(row)
+	var t = label('📖 %s\nมี %d / ต้องใช้ %d' % [G.book_name(G.bkey(i)), have, need], 12, Color('#8fe8a8') if have >= need else Color('#ffb4b4'))
+	t.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(t)
+	var spare: int = G.spare_books(i)
+	var b = btn('🔄 แลก %d→1\nมีเล่มอื่น %d' % [Data.TRADE, spare], func(): G.trade_book(i), spare < Data.TRADE, '#6b2f8f')
+	b.add_theme_font_size_override('font_size', 11)
+	row.add_child(b)
+
+func _passive_page(col_: Color) -> void:
+	var C: Dictionary = G.C
+	var top = _dark(8)
+	top.add_child(_centred('ติดตัวที่ใส่ (ได้ผลเฉพาะที่ใส่)', 11, Color('#aebbe8')))
+	var row = HBoxContainer.new()
+	row.add_theme_constant_override('separation', 6)
+	top.add_child(row)
+	for n in 3:
+		var k = C.ps[n]
+		if not G.pslot_open(n):
+			row.add_child(_tile('🔒', 'Lv%d' % Data.PSLOT_LV[n], Color('#45528c'), false, func(): pass, true))
+		elif k == null:
+			row.add_child(_tile('＋', 'ว่าง', Color('#45528c'), false, func(): pass, true))
+		else:
+			var key: String = k
+			row.add_child(_tile(Data.PASSIVES[k].ic, '%s %d' % [Data.PASSIVES[k].n, G.pas_lv(k)], col_, sel_pas == k, func(): _pick_pas(key)))
+	var g = GridContainer.new()
+	g.columns = 3
+	g.add_theme_constant_override('h_separation', 5)
+	g.add_theme_constant_override('v_separation', 5)
+	for k in Data.PASSIVES:
+		var key: String = k
+		var l: int = G.pas_lv(k)
+		var mark = ('▲' if G.can_up_pas(k) else '') + (' ✓' if C.ps.has(k) else '')
+		g.add_child(_tile(Data.PASSIVES[k].ic, '%s %d' % [Data.PASSIVES[k].n, l], col_ if l else Color('#45528c'), sel_pas == k, func(): _pick_pas(key), l == 0, mark))
+	_dark(8).add_child(g)
+	var k: String = sel_pas
+	var d: Dictionary = Data.PASSIVES[k]
+	var l: int = G.pas_lv(k)
+	var box = _dark(10, col_, 2)
+	box.add_child(_centred('%s %s  Lv %d/%d' % [d.ic, d.n, l, Data.PMAX], 17, col_))
+	box.add_child(_pips(l, Data.PMAX, col_))
+	box.add_child(label(G.pas_text(k, l) if l else 'ยังไม่ได้เรียน', 13, Color.WHITE))
+	if l < Data.PMAX:
+		box.add_child(label('เลเวลถัดไป: ' + G.pas_text(k, l + 1), 11, Color('#8fe8a8')))
+		_book_line(box, -1, G.pas_cost(k))
+	var acts = HBoxContainer.new()
+	acts.add_theme_constant_override('separation', 6)
+	box.add_child(acts)
+	var up = btn('สูงสุดแล้ว' if l >= Data.PMAX else '▲ %s · 📖%d' % ['อัป' if l else 'เรียน', G.pas_cost(k)], func(): G.up_pas(k), not G.can_up_pas(k), '#e08a00')
+	var on: bool = C.ps.has(k)
+	var eq = btn('ถอดออก' if on else 'ใส่', func(): G.toggle_pas(k), l == 0, '#8793a8' if on else '#12a150')
+	for b in [up, eq]:
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		acts.add_child(b)
 
 # ---------- map ----------
 func open_map() -> void:
@@ -1183,7 +1719,7 @@ func open_map() -> void:
 		fm.custom_minimum_size = Vector2(0, 120)
 		fm.size_flags_horizontal = SIZE_EXPAND_FILL
 		sheet_body.add_child(fm)
-	para('🏫 ลุยในอาคาร' + ('' if S.boss > 0 or S.lv >= 10 else ' · เปิดเมื่อชนะบอสหรือ Lv 10'), 14, INK)
+	para('🏫 ลุยในอาคาร' + ('' if S.boss > 0 or G.plv() >= 10 else ' · เปิดเมื่อชนะบอสหรือ Lv 10'), 14, INK)
 	for i in Data.DUN.size():
 		var d: Dictionary = Data.DUN[i]
 		var b = int(S.dun.get(str(i), 0))
@@ -1194,12 +1730,10 @@ func open_map() -> void:
 	para('🌳 กลางแจ้ง', 14, INK)
 	for i in 3:
 		var z: Dictionary = Data.ZONES[i]
-		var lock: bool = S.lv < z.need
+		var lock: bool = G.plv() < z.need
 		var here: bool = i == W.zone and W.dun == null
 		item_row(z.n, z.lv + (' · ต้อง Lv %d' % z.need if lock else '') + (' · ◈ ดรอปชุดพญาวานร' if i == 2 else ''),[btn('อยู่ที่นี่' if here else '🔒' if lock else 'ไป', func(): W.travel(i); close_sheet(), lock or here)])
-	para('ร้านสวัสดิการ', 14, INK)
-	item_row('🧪 ยาฟื้นพลัง x5', 'มีอยู่ %d' % S.pot, [btn('🪙100', func(): G.S.gold -= 100; G.S.pot += 5; G.save(); G.changed.emit(), S.gold < 100)])
-	item_row('💠 หินตีบวก x5', 'มีอยู่ %d' % S.stone, [btn('🪙250', func(): G.S.gold -= 250; G.S.stone += 5; G.save(); G.changed.emit(), S.gold < 250)])
+	item_row('🛒 ตลาดสวัสดิการ', 'ปลอดภัย · ร้านค้า ช่างตีบวก กาชา', [btn('อยู่ที่นี่' if W.in_market() else 'ไป', func(): W.to_market(); close_sheet(), W.in_market())])
 
 var map_action: Callable = func(): pass
 
@@ -1219,12 +1753,17 @@ func _map_pick(kind: String, i: int, info: Label, go: Button) -> void:
 		map_action = func(): W.enter(i); close_sheet()
 	else:
 		var z: Dictionary = Data.ZONES[i]
-		var lock: bool = S.lv < z.need
+		var lock: bool = G.plv() < z.need
 		var here: bool = i == W.zone and W.dun == null
 		info.text = '%s · %s%s' % [z.n, z.lv, ' · ◈ ดรอปชุดพญาวานร' if i == 2 else '']
 		go.text = 'อยู่ที่นี่' if here else '🔒 ต้อง Lv %d' % z.need if lock else 'ไป ' + z.n
 		go.disabled = here or lock
-		map_action = func(): W.travel(i); close_sheet()
+		map_action = func():
+			if i == Data.MARKET:
+				W.to_market()
+			else:
+				W.travel(i)
+			close_sheet()
 	Sfx.play(800, .06, 'sine', 1000, .03)
 
 # ---------- gacha ----------
@@ -1237,17 +1776,7 @@ func open_gacha() -> void:
 	btns([btn('แลกคูปอง 1 ใบ · 🪙500', func(): G.S.gold -= 500; G.S.tk += 1; G.save(); G.changed.emit(), S.gold < 500)])
 	var b = G.gacha_base()
 	stat_box('อัตรา: สัตว์เลี้ยง 3%% · ตำนาน 6%% · ล้ำค่า 18%% · หายาก 38%% · วัตถุดิบ 35%%\nการันตีตำนานหรือสัตว์เลี้ยงภายใน %d ครั้ง\nของที่ได้ตอนนี้: หายาก Lv%d · ล้ำค่า Lv%d · ตำนาน Lv%d' % [30 - S.pity, b + 1, b + 3, b + 5])
-	para('สัตว์เลี้ยง (ได้ซ้ำ = เลเวลขึ้น สูงสุด 10)', 14, INK)
-	var any = false
-	for k in Data.PETS:
-		if not S.pets.has(k):
-			continue
-		any = true
-		var d: Dictionary = Data.PETS[k]
-		var key: String = k
-		item_row('%s %s Lv%d' % [d.ic, d.n, G.pet_lv(k)], d.t + ' เพิ่มขึ้นตามเลเวล · ช่วยโจมตี', [btn('ใช้อยู่' if S.pet == k else 'พาไป', func(): G.S.pet = key; G.save(); G.changed.emit(), S.pet == k)])
-	if not any:
-		para('ยังไม่มี ลองสุ่มดู')
+	pet_rows()
 
 func _pull(n: int) -> void:
 	var res = G.pull(n)
@@ -1311,49 +1840,50 @@ func menu() -> void:
 	var t = label('นักล่าแก้ว', 28, Color('#0d4a9c'))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	card.add_child(t)
-	for s in ['เศษแก้ววิเศษปลุกอสูรในโรงเรียนเนตรแก้ววิทยา\nเก็บเวล ฟาร์มของ ตีบวก แล้วโค่นพญาวานรแก้ว', '⚔️ ออโต้ฟาร์มเปิดอยู่\n🕹️ ลากนิ้วบนจอ = เดินเอง (คีย์บอร์ด WASD, 1-4 สกิล, Q ยา)\n🔴 บอสปล่อยวงแดง ลากออกมาให้ทัน']:
+	for s in ['เศษแก้ววิเศษปลุกอสูรในโรงเรียนเนตรแก้ววิทยา\nเก็บเวล ฟาร์มของ ตีบวกที่ตลาด แล้วโค่นพญาวานรแก้ว', '⚔️ ออโต้ฟาร์มเปิดอยู่\n🕹️ ลากนิ้วบนจอ = เดินเอง (คีย์บอร์ด WASD, 1-4 สกิล, Q ยา, E ยามานา)\n🔴 บอสปล่อยวงแดง ลากออกมาให้ทัน']:
 		var l = label(s, 14)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		card.add_child(l)
-	var h = label('เลือกตัวละคร · แต่ละอาชีพแยกเลเวล ของ สกิลกันคนละตัว', 14, INK)
+	var saved: bool = G.has_save()
+	var party: Dictionary = G.load_party() if saved else G.fresh()
+	var h = label('ปาร์ตี้ 4 อาชีพ สู้พร้อมกัน · แตะรูปด้านซ้ายเพื่อสลับตัว', 14, INK)
 	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	card.add_child(h)
 	for k in Data.JOB_ORDER:
-		card.add_child(_job_card(k))
+		card.add_child(_job_card(party.heroes[k]))
+	if saved:
+		card.add_child(btn('เล่นต่อ', func(): _start(false), false, '#12a150'))
+		# the first tap only asks: toasts would be hidden under this dialog
+		var again = btn('เริ่มปาร์ตี้ใหม่', func(): pass, false, '#8793a8')
+		again.pressed.connect(func():
+			if again.has_meta('sure'):
+				_start(true)
+				return
+			again.set_meta('sure', true)
+			again.text = 'แตะอีกครั้งเพื่อลบเซฟเดิมแล้วเริ่มใหม่')
+		card.add_child(again)
+	else:
+		card.add_child(btn('เริ่มเล่น', func(): _start(true), false, '#12a150'))
 	var n = label('เกมสมมติ โรงเรียนและสถานที่ทั้งหมดแต่งขึ้น', 11, Color('#778899'))
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	card.add_child(n)
 	modal.visible = true
 
-## one class on the select screen: its own character (level, gold) or "create"
-func _job_card(k: String) -> Control:
-	var j: Dictionary = Data.JOBS[k]
-	var raw = G.load_raw(k)
+## one hero on the start screen
+func _job_card(h: Dictionary) -> Control:
+	var j: Dictionary = Data.JOBS[h.job]
 	var pc = PanelContainer.new()
-	pc.add_theme_stylebox_override('panel', sb(Color('#eef4ff') if raw != null else Color('#f6f7fa'), 12, 8, Color('#c9d8f0'), 1))
-	var row = HBoxContainer.new()
-	row.add_theme_constant_override('separation', 8)
+	pc.add_theme_stylebox_override('panel', sb(Color('#eef4ff'), 12, 5, Color('#c9d8f0'), 1))
 	var v = VBoxContainer.new()
-	v.size_flags_horizontal = SIZE_EXPAND_FILL
 	v.add_theme_constant_override('separation', 0)
-	var tname: String = Data.JTITLE[k][clampi(int(raw.get('tier', 0)), 0, 2)] if raw != null else j.n
-	v.add_child(label('%s %s' % [j.ic, tname] + (' · Lv %d' % int(raw.get('lv', 1)) if raw != null else ''), 15))
-	var bits = ['โจมตี %d%%' % roundi(j.atk * 100), 'ชีวิต %d%%' % roundi(j.hp * 100)]
-	if j.spd: bits.append('ความเร็ว %+d%%' % j.spd)
-	if j.crit: bits.append('คริ +%d%%' % j.crit)
-	if j.def: bits.append('ป้องกัน +%d' % j.def)
-	v.add_child(label(j.t + '\n' + ' · '.join(bits), 11, Color('#667788')))
-	row.add_child(v)
-	var b = btn('เล่นต่อ' if raw != null else 'สร้าง', func(): _start(raw == null, k), false, '#12a150' if raw != null else null)
-	b.add_theme_font_size_override('font_size', 13)
-	b.size_flags_vertical = SIZE_SHRINK_CENTER
-	row.add_child(b)
-	pc.add_child(row)
+	v.add_child(label('%s %s · Lv %d' % [j.ic, Data.JTITLE[h.job][clampi(h.tier, 0, 2)], h.lv], 15))
+	v.add_child(label(j.t, 11, Color('#667788')))
+	pc.add_child(v)
 	return pc
 
-func _start(is_new: bool, job := 'sword') -> void:
+func _start(is_new: bool) -> void:
 	modal.visible = false
-	W.begin(job, is_new)
+	W.begin(is_new)
 	_last_slots = []
 	skill_bar_if_changed()
 	hud()
