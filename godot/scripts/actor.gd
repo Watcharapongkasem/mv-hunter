@@ -13,6 +13,7 @@ func setup(k: String, data := {}) -> void:
 	m = data
 	if kind == 'mon':
 		fly = Data.MT[m.type].fly == 1
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_sync()
 
 func _src() -> Dictionary:
@@ -44,7 +45,7 @@ func _on_screen() -> bool:
 
 func _process(_dt: float) -> void:
 	if kind == 'mon' and m.dead:
-		queue_free()
+		_die(_dt)
 		return
 	if kind == 'pet':
 		visible = W.S.pet != null and W.pet != null
@@ -57,8 +58,23 @@ func _process(_dt: float) -> void:
 	if kind == 'hero':
 		if m.i == W.lead or (_on_screen() and _follower_due()):
 			queue_redraw()
-	elif _on_screen() and _anim_due():
+	elif _on_screen() and (m.get('lunge', 0.0) > 0 or _anim_due()): # attacks are short: every frame
 		queue_redraw()
+
+## A killed monster is already gone from the game; its node stays a moment to play the death.
+## Monsters removed without being killed (leaving a map) still have HP and vanish at once.
+func _die(dt: float) -> void:
+	if m.hp > 0 or not _on_screen():
+		queue_free()
+		return
+	var q: float = maxf(m.get('die', 0.0), 0.0) + dt / (Art.BOSS_DIE_T if m.type == 'boss' else Art.DIE_T)
+	if q >= 1:
+		queue_free()
+		return
+	m.die = q
+	var k = 2.4 if q < .1 else 1.0
+	modulate = Color(k, k, k, 1 - smoothstep(.6, 1.0, q))
+	queue_redraw()
 
 ## Monsters and the pet still MOVE every frame (the node's position), but their body
 ## animation is redrawn at ANIM_HZ. That cuts most of the drawing work on phones.

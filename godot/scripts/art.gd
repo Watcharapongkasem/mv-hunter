@@ -653,21 +653,43 @@ static func monster(p: Painter, m: Dictionary, S: Dictionary, T: float, behind: 
 	var d: Dictionary = Data.MT[m.type]
 	var g: int = m.get('g', 0)
 	var s = (2.8 if is_boss else 2.2 if m.warden else 1.45 if m.elite else 1.0) * (1 + g * .05)
+	var die: float = m.get('die', -1.0) # -1 alive, else 0..1 through the death animation
+	var atk: float = 1 - m.lunge / ATK_T if m.lunge > 0 and die < 0 else -1.0
 	p.save()
 	p.scale(Data.K, Data.K)
 	p.save()
 	p.oval(0, 1, 13 * s, 4 * s, '#0006')
-	if m.elite: p.glow(0, -14, 34, '#ffd23f', .7)
-	if m.warden: p.glow(0, -30, 66, '#ff3bd0', .6)
-	if is_boss: p.glow(0, -40, 80, '#c026d3', .45)
-	var lg = sin(m.lunge * 16) * 5 if m.lunge > 0 else 0.0
-	p.translate(lg * m.face, 0)
+	if die < 0:
+		if m.elite: p.glow(0, -14, 34, '#ffd23f', .7)
+		if m.warden: p.glow(0, -30, 66, '#ff3bd0', .6)
+		if is_boss: p.glow(0, -40, 80, '#c026d3', .45)
 	p.scale(s * m.face, s)
+	p.save()
+	if atk >= 0:
+		_attack_pose(p, m.type, atk)
+	elif die >= 0:
+		_die_pose(p, m.type, die, d.fly == 1)
 	# The body is the expensive part. Its look only depends on these few things, so each
 	# combination is built once and replayed afterwards (animation is split into BODY_FRAMES steps).
-	var fi = int(fposmod(m.ph, BODY_PERIOD) / BODY_PERIOD * BODY_FRAMES)
-	p.replay(_mon_body(p, m.type, m.v, g, m.moving, fi))
+	var tex = _sprite(m.type, m.v)
+	if tex != null:
+		_sprite_body(p, m, tex, g)
+	else:
+		var fi = int(fposmod(m.ph, BODY_PERIOD) / BODY_PERIOD * BODY_FRAMES)
+		p.replay(_mon_body(p, m.type, m.v, g, m.moving, fi))
+	p.restore()
+	if atk >= 0:
+		_attack_fx(p, m.type, atk, d.rg > 60)
+	if die >= 0: # no ice, health bar or name on a falling body
+		_die_fx(p, m.type, die)
+		p.restore()
+		p.restore()
+		return
 	var top: float = 112.0 if is_boss else ((118.0 if d.fly else 102.0) if m.warden else d.h * (1.4 if m.elite else 1.0))
+	if tex != null: # sit the bar just over the picture and its horns or crown
+		var sp: Dictionary = SPRITES[m.type]
+		var crest: float = [0.0, 7.0, 12.0, 17.0, 17.0][g]
+		top = maxf(sp.h + sp.lift, -sp.head[1] + crest) * s + 3
 	if m.ice > 0:
 		p.oval(0, -26 if d.fly else -14, 18, 19, '#bff4ff99')
 		p.tri([[-14, 0], [-10, -14], [-6, 0]], '#e8fcffcc'); p.tri([[7, 0], [13, -19], [17, 0]], '#e8fcffcc')
@@ -738,7 +760,9 @@ static func _draw_mon(p: Painter, m: Dictionary, c: String, k: float, T: float) 
 			p.line([[-4, -5], [-5 + k * .5, 0]], '#d9c8a8', 3.5); p.line([[4, -5], [5 - k * .5, 0]], '#d9c8a8', 3.5)
 			p.round_rect(-7, -17, 14, 14, 6, '#f2e6cc')
 			eyes(p, 0, -11, '#3a1020', 1.4, 5); p.line([[0, -6], [5, -7]], '#3a1020', 1)
-			p.save() # cap: half ellipse 15 x 13; p.translate(0, -17); p.scale(1, 13.0 / 15.0); p.arc_fill(0, 0, 15, PI, TAU, c); p.restore()
+			p.save() # cap: half ellipse 15 x 13
+			p.translate(0, -17); p.scale(1, 13.0 / 15.0); p.arc_fill(0, 0, 15, PI, TAU, c)
+			p.restore()
 			p.oval(0, -17, 15, 2.5, c)
 			for q in [[-8, -21, 2.6], [1, -26, 3], [9, -20, 2.2], [-1, -19, 1.5]]:
 				p.oval(q[0], q[1], q[2], q[2] * .8, '#fff7e0')
@@ -855,6 +879,308 @@ static func _pet_body(p: Painter, kind: String, c: String, T: float) -> void:
 			p.tri([[0, -22], [1, -31], [7, -25]], c); p.tri([[9, -25], [15, -31], [15, -21]], c)
 		p.oval(7, -20, 1.5, 2, '#134e8a'); p.oval(12, -20, 1.5, 2, '#134e8a')
 
+# ---------- painted monsters (art/mon, made by tools/make_sprites.gd) ----------
+## monsters that have a picture; the others are still drawn by code.
+## h = height in body units, lift = gap above the ground, dx = shift to centre the body, head = for horns and crowns
+const SPRITES := {
+	slime = {h = 24.0, lift = 0.0, dx = 2.5, head = [0, -22]},
+	ghost = {h = 40.0, lift = 4.0, dx = 0.0, head = [5.5, -41]},
+	golem = {h = 44.0, lift = 0.0, dx = 0.0, head = [4.5, -42]},
+	dog = {h = 30.0, lift = 0.0, dx = 0.0, head = [11, -27]},
+	monkey = {h = 32.0, lift = 0.0, dx = -4.0, head = [5.5, -30]},
+	bird = {h = 28.0, lift = 14.0, dx = 0.0, head = [5.5, -33]},
+	bat = {h = 24.0, lift = 14.0, dx = 0.0, head = [5.5, -34]},
+	lizard = {h = 24.0, lift = 0.0, dx = 0.0, head = [14.5, -23]},
+	snake = {h = 32.0, lift = 0.0, dx = 0.0, head = [8.5, -31]},
+	spider = {h = 26.0, lift = 0.0, dx = 0.0, head = [9.5, -20]},
+	toad = {h = 27.0, lift = 0.0, dx = 0.0, head = [9, -25]},
+	shroom = {h = 32.0, lift = 0.0, dx = 0.0, head = [0, -31]},
+	crab = {h = 28.0, lift = 0.0, dx = 0.0, head = [5, -21]},
+	eye = {h = 34.0, lift = 10.0, dx = 0.0, head = [3, -38]},
+	knight = {h = 44.0, lift = 0.0, dx = 0.0, head = [2, -39]},
+	imp = {h = 36.0, lift = 0.0, dx = -1.5, head = [4.5, -29]},
+	boss = {h = 40.0, lift = 0.0, dx = 0.0, head = [4, -37]},
+}
+## monsters that hit with an arm: its shoulder (share of the picture, printed by make_sprites.gd)
+## and the angle it is raised to, then swung down to; big = how much it swells so it can be seen
+const ARMS := {
+	monkey = {at = Vector2(.686, .542), up = -2.4, down = -1.0, big = 1.3},
+	boss = {at = Vector2(.835, .52), up = -2.3, down = -.8, big = 1.2},
+	imp = {at = Vector2(.681, .662), up = -2.3, down = -1.1, big = 1.8},
+	knight = {at = Vector2(.206, .563), up = -1.7, down = .2, big = 1.3},
+	golem = {at = Vector2(.774, .624), up = -2.2, down = -.9, big = 1.9},
+	crab = {at = Vector2(.672, .568), up = -.7, down = .8, big = 1.35},
+}
+static var _tex_cache = {}
+
+static func _sprite(type: String, v: int, part := '') -> Texture2D:
+	if not SPRITES.has(type):
+		return null
+	var path = 'res://art/mon/%s_%d%s.png' % [type, v, part]
+	if not _tex_cache.has(path):
+		_tex_cache[path] = load(path) if ResourceLoader.exists(path) else null
+	return _tex_cache[path]
+
+## one still picture, brought to life by moving, squashing and tilting it
+static func _sprite_body(p: Painter, m: Dictionary, tex: Texture2D, g: int) -> void:
+	var d: Dictionary = SPRITES[m.type]
+	var h: float = d.h
+	var w: float = h * tex.get_width() / tex.get_height()
+	p.save()
+	var s = sin(m.ph * .8) * (.12 if m.moving else .04)
+	match m.type:
+		'slime':
+			p.scale(1 + s, 1 - s)
+		'ghost', 'bird', 'bat', 'eye': # floating
+			p.translate(0, sin(m.ph * .35) * 3)
+			p.rotate(sin(m.ph * .35 + 1) * .05)
+		_:
+			p.translate(0, -absf(sin(m.ph)) * 2 if m.moving else 0.0)
+			p.rotate(sin(m.ph) * .05 if m.moving else 0.0)
+			p.scale(1 - s * .2, 1 + s * .2)
+	var tint = Color.WHITE if m.flash > 0 else Color(_gc('#ffffff', g))
+	var die: float = m.get('die', -1.0)
+	var r = Rect2(d.dx - w / 2, -h - d.lift, w, h)
+	if die >= 0 and m.type == 'golem':
+		_break_apart(p, tex, r, tint, die)
+		p.restore()
+		return
+	if m.lunge > 0 and die < 0 and ARMS.has(m.type):
+		_swing_arm(p, m, r, tint)
+	else:
+		p.sprite(tex, r, tint)
+	if g > 0:
+		p.replay(Painter.outline(p.record(func(): _grade_deco(p, m, g, d.head)), 1.2))
+	p.restore()
+
+## the body without its arm, then the arm turned round the shoulder: raise, chop, hold, lower
+static func _swing_arm(p: Painter, m: Dictionary, r: Rect2, tint: Color) -> void:
+	var arm: Dictionary = ARMS[m.type]
+	var a = 1 - m.lunge / ATK_T
+	var turn: float
+	if a < .4:
+		turn = arm.up * smoothstep(0, .4, a)
+	elif a < .55:
+		turn = lerpf(arm.up, arm.down, (a - .4) / .15)
+	elif a < .72:
+		turn = arm.down
+	else:
+		turn = arm.down * (1 - smoothstep(.72, 1, a))
+	p.sprite(_sprite(m.type, m.v, '_body'), r, tint)
+	var at: Vector2 = r.position + r.size * arm.at
+	p.save()
+	p.translate(at.x, at.y)
+	p.rotate(turn)
+	var swell: float = lerpf(1, arm.big, smoothstep(0, .35, a) * (1 - smoothstep(.72, 1, a)))
+	p.scale(swell, swell)
+	p.translate(-at.x, -at.y)
+	p.sprite(_sprite(m.type, m.v, '_arm'), r, tint)
+	p.restore()
+
+# ---------- attacking and dying ----------
+## Units are the monster's own, +x is the way it faces. a and q run from 0 to 1.
+const ATK_T := .45 # seconds one attack is shown (world.gd sets m.lunge to this)
+const DIE_T := .7
+const BOSS_DIE_T := 1.4
+
+## wind up, strike, come back: -1..0 while pulling back, then 0..1..0 for the hit
+static func _swing(a: float) -> float:
+	if a < .3:
+		return -sin(a / .3 * PI / 2)
+	if a < .55:
+		return lerpf(-1, 1, (a - .3) / .25)
+	return 1 - (a - .55) / .45
+
+static func _attack_pose(p: Painter, type: String, a: float) -> void:
+	var k = _swing(a)
+	var back = maxf(-k, 0); var hit = maxf(k, 0)
+	if ARMS.has(type): # the arm does the hitting, the body only leans into it
+		_strike(p, back, hit, 3, 0.0, .06)
+		return
+	match type:
+		# flyers may leave their height; everything else keeps its feet on the ground
+		'ghost': # draw back, then swoop
+			_turn(p, 20, hit * 13 - back * 5, hit * 3, hit * .25 - back * .18)
+		'bird': # dive beak first
+			_turn(p, 26, hit * 15 - back * 6, hit * 9 - back * 4, hit * .4 - back * .2)
+		'bat': # swoop under
+			_turn(p, 28, hit * 14 - back * 6, hit * 8 - back * 3, hit * .2 - back * .15)
+		'eye': # shrink to focus, then flare
+			_turn(p, 30, -back * 4, 0, sin(a * 45) * .1 * back)
+			_grow(p, 30, 1 - back * .15 + hit * .2)
+		'toad': # swell up, then spit
+			var puff = sin(minf(a / .45, 1) * PI / 2) if a < .45 else maxf(0, 1 - (a - .45) * 4)
+			p.translate(-hit * 3, 0)
+			p.scale(1 + puff * .22, 1 + puff * .16)
+		'shroom': # squash down and burst
+			p.scale(1 + back * .2 - hit * .1, 1 - back * .2 + hit * .15)
+		'snake': # coil up, then shoot forward
+			_strike(p, back, hit, 13, .2, 0.0)
+		'slime': # gather, then stretch into the target
+			_strike(p, back, hit, 13, .28, 0.0)
+		'spider': # draw back and stab
+			_strike(p, back, hit, 11, .1, .08)
+		_: # dog, lizard: lunge
+			_strike(p, back, hit, 13, .12, .07)
+
+## a blow along the ground: pull back and bunch up, then dash forward, stretched and leaning in
+static func _strike(p: Painter, back: float, hit: float, reach: float, stretch: float, lean: float) -> void:
+	p.translate(hit * reach - back * reach * .35, 0)
+	p.rotate(hit * lean - back * lean * .5)
+	p.scale(1 - back * stretch * .6 + hit * stretch, 1 + back * stretch * .4 - hit * stretch * .6)
+
+## move and turn around a point h above the feet
+static func _turn(p: Painter, h: float, x: float, y: float, a: float) -> void:
+	p.translate(x, y - h)
+	p.rotate(a)
+	p.translate(0, h)
+
+static func _grow(p: Painter, h: float, s: float) -> void:
+	p.translate(0, -h)
+	p.scale(s, s)
+	p.translate(0, h)
+
+## what the hit looks like: claws, jaws, a splash, a ground slam, or what leaves a shooter
+static func _attack_fx(p: Painter, type: String, a: float, ranged: bool) -> void:
+	if a < .4:
+		return
+	var q = (a - .4) / .6
+	var a0 = p.alpha
+	p.alpha = a0 * (1 - q * q)
+	match type:
+		'slime':
+			_splash(p, 24, -6, q, '#8fd0ff')
+		'golem':
+			_quake(p, 24, q, '#ffe9c4', '#c9a878')
+		'boss':
+			_quake(p, 18, q, '#ff8ad8', '#c9a878')
+			p.ellipse_line(18, -1, 4 + q * 38, 1.5 + q * 12, '#ffe45c', 2)
+		'dog', 'bat', 'lizard': # two rows of teeth snapping shut
+			var gap = 11 * maxf(0, 1 - q * 2.2) + 1
+			var y: float = {dog = -16.0, bat = -17.0, lizard = -13.0}[type]
+			for i in 4:
+				var x = 22 + i * 4.0
+				p.tri([[x - 2, y - gap - 5], [x + 2, y - gap - 5], [x, y - gap]], '#ffffff')
+				p.tri([[x - 2, y + gap + 5], [x + 2, y + gap + 5], [x, y + gap]], '#ffffff')
+			if type == 'bat':
+				for i in 3:
+					p.oval(24 + i * 5, y + 4 + q * (10 + i * 3), 1.5, 2.2, '#ff3b5c')
+		'monkey': # claw marks, top to bottom
+			for i in 3:
+				var x = 17 + i * 6.0
+				p.line([[x, -30], [x - 7, -30 + 24 * minf(q * 2.5, 1)]], '#ffe9a3', 2.2)
+		'bird': # a peck
+			p.star(27, -13, 4 + q * 8, '#ffe45c')
+			for i in 3:
+				p.line([[12 - i * 6, -36 - i * 4], [22 - i * 6, -22 - i * 3]], '#ffffffaa', 1.4)
+		'snake', 'toad': # venom
+			var c: String = '#9dff5a' if type == 'toad' else '#7ff5d0'
+			for i in 5:
+				p.oval(16 + q * 22 - i * 3.5, -17 + sin(i * 2.3 + q * 5) * (2 + i), 4.2 - i * .6, 4.2 - i * .6, c)
+		'spider': # a web thrown over the target
+			var r = 4 + q * 11
+			for i in 8:
+				var g = i * TAU / 8
+				p.line([[26, -12], [26 + cos(g) * r, -12 + sin(g) * r]], '#ffffff', .9)
+			for k2 in [.5, 1.0]:
+				p.ellipse_line(26, -12, r * k2, r * k2, '#ffffff', .9)
+		'shroom': # a cloud of spores
+			p.glow(10, -22, 12 + q * 20, '#c8ff7a', .55)
+			for i in 12:
+				var g = i * TAU / 12
+				p.oval(8 + cos(g) * (6 + q * 24), -22 + sin(g) * (4 + q * 15), 2.4 * (1 - q) + .8, 2.4 * (1 - q) + .8, '#c8ff7a' if i % 2 else '#ff9ad0')
+		'crab': # both pincers closing
+			for s in [-1, 1]:
+				var y = -12 + s * (11 * maxf(0, 1 - q * 2) + 1)
+				p.arc(25, y, 8, .2 if s < 0 else PI + .2, PI - .2 if s < 0 else TAU - .2, '#ffd0b0', 3)
+			p.star(30, -12, 3 + q * 7, '#ffffff')
+		'eye': # rings and a short beam
+			p.glow(10, -28, 10 + q * 16, '#d58bff', .9)
+			p.line([[9, -28], [14 + q * 22, -27]], '#f0d0ff', 4 * (1 - q) + .5)
+			for i in 2:
+				p.ellipse_line(12 + q * 14 + i * 6, -28, 3 + q * 4, 6 + q * 8, '#d58bff', 1.4)
+		'knight': # one wide sword arc
+			p.arc(8, -22, 26, -1.9 + q * .8, -.2 + q * 1.4, '#d9f6ff', 6 * (1 - q) + 1)
+			p.arc(8, -22, 29, -1.7 + q * .8, -.3 + q * 1.4, '#7ff5ff', 1.6)
+		'imp': # a ring of fire
+			p.glow(28, -16, 8 + q * 10, '#ff7a1f', .7)
+			for i in 8:
+				var g = i * TAU / 8 + q * 3
+				var at = Vector2(28 + cos(g) * (5 + q * 11), -16 + sin(g) * (5 + q * 10))
+				p.tri([[at.x - 3, at.y + 2], [at.x, at.y - 7], [at.x + 3, at.y + 2]], '#ffd23f' if i % 2 else '#ff5a2a')
+		'ghost':
+			p.glow(14, -18, 8 + q * 12, '#ff8ad8', .9)
+			p.star(16, -18, 4 + q * 5, '#ff8ad8')
+		_:
+			var at = Vector2(14, -18) if ranged else Vector2(24, -16)
+			p.star(at.x, at.y, 4 + q * 5, '#ffffff')
+	p.alpha = a0
+
+static func _splash(p: Painter, x: float, y: float, q: float, c: String) -> void:
+	for i in 6:
+		var g = -PI + i * PI / 5.0
+		p.oval(x + cos(g) * 14 * q, y + sin(g) * 14 * q, 2.6 * (1 - q) + .6, 2.6 * (1 - q) + .6, c)
+
+static func _quake(p: Painter, x: float, q: float, ring: String, dust: String) -> void:
+	p.ellipse_line(x, -1, 6 + q * 22, 2 + q * 7, ring, 2.5)
+	for i in 5:
+		p.oval(x - 10 + i * 5 + (i - 2) * q * 8, -2 - sin(q * PI) * (4 + i % 3 * 4), 2.2, 2.2, dust)
+
+## how the body itself goes down; the last part fades out (actor.gd)
+static func _die_pose(p: Painter, type: String, q: float, fly: bool) -> void:
+	match type:
+		'slime': # melts into a puddle
+			var e = 1 - pow(1 - q, 3)
+			p.scale(1 + e * .9, 1 - e * .85)
+		'ghost': # drawn up and away
+			p.translate(sin(q * 18) * 3 * (1 - q), -q * 30)
+			p.scale(1 - q * .75, 1 + q * .6)
+		'golem': # shudders; _break_apart does the rest
+			p.translate(sin(q * 70) * 2 * maxf(0, .25 - q) * 4, 0)
+		_: # knocked over backwards; flyers drop first
+			var e = minf(q / .55, 1)
+			p.translate(-e * 5 - 13, -sin(e * PI) * 8 + (e * e * 16 if fly else 0.0))
+			p.rotate(-e * e * 1.5)
+			p.translate(13, 0) # it tips over its hind end, so it stays above the ground
+
+static func _die_fx(p: Painter, type: String, q: float) -> void:
+	var a0 = p.alpha
+	p.alpha = a0 * (1 - q)
+	match type:
+		'slime':
+			for i in 7:
+				var side = (i - 3) / 3.0
+				p.oval(side * (10 + q * 26), -4 - sin(minf(q * 1.4, 1) * PI) * (10 + i % 3 * 8), 2.4, 2.4, '#8fd0ff')
+		'ghost': # loose exam papers drift down
+			for i in 5:
+				p.save()
+				p.translate((i - 2) * 10 + sin(q * 7 + i) * 6, -34 + q * 34 + i % 2 * 6)
+				p.rotate(q * 5 + i)
+				p.rect(-3, -4, 6, 8, '#ffffff'); p.line([[-2, -1], [2, 2]], '#e0304a', 1)
+				p.restore()
+		'golem':
+			for i in 6:
+				p.oval((i - 2.5) * (7 + q * 7), -3 - q * 6, 3 + q * 4, 2 + q * 3, '#c9a87899')
+		_:
+			p.oval(0, -14 - q * 26, 5 - q * 2, 6 - q * 2, '#e8f4ffcc') # its spirit leaves
+	p.alpha = a0
+
+## the picture cut into blocks that tumble to the ground
+static func _break_apart(p: Painter, tex: Texture2D, r: Rect2, tint: Color, q: float) -> void:
+	var t = clampf((q - .15) / .6, 0, 1)
+	var size = r.size / 3
+	var src = tex.get_size() / 3
+	for row in 3:
+		for col in 3:
+			var at = r.position + size * Vector2(col, row) + size / 2
+			var drop = -size.y / 2 - at.y # how far down until the block lands
+			var to = at + Vector2((col - 1) * 14 * t + (row - 1) * 3 * t, minf(drop, -sin(t * PI) * (4 + (col + row) % 3 * 3) + drop * t * t))
+			p.save()
+			p.translate(to.x, to.y)
+			p.rotate((col - 1 + (row - 1) * .5) * t * 1.3)
+			p.sprite(tex, Rect2(-size / 2, size), tint, Rect2(src * Vector2(col, row), src))
+			p.restore()
+
 const BODY_FRAMES = 24
 const BODY_PERIOD = 4 * PI # m.ph grows 9/s, so one loop of the animation is ~1.4 s
 static var _body_cache = {}
@@ -916,10 +1242,10 @@ static func _gc(c: String, g: int) -> String:
 	return '#' + col.to_html(false)
 
 ## horns, crown and dark flames by level grade
-static func _grade_deco(p: Painter, m: Dictionary, g: int) -> void:
-	var hd: Array = Data.HEAD.get(m.type, [0, -30])
+static func _grade_deco(p: Painter, m: Dictionary, g: int, head = null) -> void:
+	var hd: Array = Data.HEAD.get(m.type, [0, -30]) if head == null else head
 	var bob = 0.0
-	match m.type:
+	match m.type if head == null else '': # a picture already moves as a whole
 		'bird', 'bat': bob = sin(m.ph * .5) * 3
 		'ghost': bob = sin(m.ph * .35) * 3
 		'eye': bob = sin(m.ph * .4) * 3
@@ -1000,7 +1326,7 @@ static func _drop_hero_frames() -> void:
 ## ask for every animation frame of a monster type/colour to be built ahead of time
 static func queue_monster(type: String, v: int, g := 0) -> void:
 	var q = 'm|%s|%d|%d' % [type, v, g]
-	if _queued.has(q):
+	if _queued.has(q) or _sprite(type, v) != null:
 		return
 	_queued[q] = true
 	for fi in BODY_FRAMES:

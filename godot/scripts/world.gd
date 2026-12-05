@@ -1184,7 +1184,7 @@ func monster_step(m: Dictionary, dt: float) -> void:
 		elif m.wait <= 0:
 			m.wait = d.cd
 			m.face = -1 if tg.x < m.x else 1
-			m.lunge = .2
+			m.lunge = Art.ATK_T
 			if d.rg > 60:
 				PR.append({x = m.x, y = m.y - 18 * Data.K, d = m.atk, h = tg, dead = false})
 			else:

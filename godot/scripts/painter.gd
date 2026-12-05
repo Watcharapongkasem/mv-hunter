@@ -213,6 +213,17 @@ func glow(x: float, y: float, r: float, color, a := 0.6) -> void:
 	ci.draw_texture_rect(glow_texture(), Rect2(x - r, y - r, r * 2, r * 2), false, k)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
+## a picture (or the src part of it), following the current transform (not recordable, like text)
+func sprite(tex: Texture2D, r: Rect2, tint := Color.WHITE, src := Rect2()) -> void:
+	flush()
+	tint.a *= alpha
+	ci.draw_set_transform_matrix(xf)
+	if src.has_area():
+		ci.draw_texture_rect_region(tex, r, src, tint)
+	else:
+		ci.draw_texture_rect(tex, r, false, tint)
+	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+
 func ellipse_line(x: float, y: float, rx: float, ry: float, color, w: float, a0 := 0.0, a1 := TAU) -> void:
 	var n = 24
 	var pts = PackedVector2Array()
