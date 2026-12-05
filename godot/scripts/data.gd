@@ -143,24 +143,24 @@ const MPOT_PACK := [5, 150] # [potions, gold]
 
 # ---------- item buffs ----------
 ## weapons and outfit pieces each carry one buff. Dropped (and gacha) ones roll it at random,
-## shop goods all carry SHOP_BUFF, and the buff keeper at the market rerolls it for gold.
+## shop goods roll it when bought, and the buff keeper at the market rerolls it for gold.
 ## lo..hi is the roll of a ธรรมดา item; every rarity step adds 20%.
+## w is the chance weight: mana buffs are kept rare so rolls lean towards combat.
 const BUFF_SLOTS := ['w', 'a', 'h', 'g', 'f']
-const SHOP_BUFF := ['mregen', 10]
 const BUFFS := {
-	mregen={t='ฟื้นมานาเร็วขึ้น %d%%', lo=10, hi=25},
-	mmax={t='มานาสูงสุด +%d%%', lo=10, hi=25},
-	mcost={t='สกิลใช้มานาน้อยลง %d%%', lo=4, hi=10},
-	mkill={t='ฆ่ามอนได้มานาคืน %d', lo=1, hi=3},
-	mhit={t='ตีปกติได้มานาคืน %d', lo=1, hi=2},
-	atk={t='พลังโจมตี +%d%%', lo=4, hi=10},
-	hp={t='พลังชีวิต +%d%%', lo=5, hi=12},
-	crit={t='คริติคอล +%d%%', lo=3, hi=8},
-	spd={t='ความเร็วตี +%d%%', lo=5, hi=12},
-	leech={t='ดูดเลือด +%d%%', lo=1, hi=3},
-	mv={t='เดินเร็ว +%d%%', lo=4, hi=10},
-	cdr={t='คูลดาวน์สกิล -%d%%', lo=3, hi=8},
-	boss={t='ดาเมจใส่เอลีทและบอส +%d%%', lo=6, hi=15},
+	mregen={w=3, t='ฟื้นมานาเร็วขึ้น %d%%', lo=10, hi=25},
+	mmax={w=3, t='มานาสูงสุด +%d%%', lo=10, hi=25},
+	mcost={w=3, t='สกิลใช้มานาน้อยลง %d%%', lo=4, hi=10},
+	mkill={w=3, t='ฆ่ามอนได้มานาคืน %d', lo=1, hi=3},
+	mhit={w=3, t='ตีปกติได้มานาคืน %d', lo=1, hi=2},
+	atk={w=10, t='พลังโจมตี +%d%%', lo=4, hi=10},
+	hp={w=10, t='พลังชีวิต +%d%%', lo=5, hi=12},
+	crit={w=10, t='คริติคอล +%d%%', lo=3, hi=8},
+	spd={w=10, t='ความเร็วตี +%d%%', lo=5, hi=12},
+	leech={w=10, t='ดูดเลือด +%d%%', lo=1, hi=3},
+	mv={w=10, t='เดินเร็ว +%d%%', lo=4, hi=10},
+	cdr={w=10, t='คูลดาวน์สกิล -%d%%', lo=3, hi=8},
+	boss={w=10, t='ดาเมจใส่เอลีทและบอส +%d%%', lo=6, hi=15},
 }
 
 const SKILL_RANGE := [44, 118, 100, 112, 60, 110, 88, 108, 110, 110]

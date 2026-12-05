@@ -390,7 +390,7 @@ func skill_bar() -> void:
 	for i in G.C.slots:
 		var b: Button
 		if i == null:
-			b = _round_btn('＋', open_skills)
+			b = _round_btn('+', open_skills)
 		else:
 			var idx: int = i
 			b = _round_btn(G.sk(idx).ic, func(): W.skill(idx))
@@ -441,7 +441,7 @@ func open_shop() -> void:
 	var S: Dictionary = G.S
 	sheet_open('shop')
 	h3('🛒 ร้านค้าสวัสดิการ')
-	para('ของจากร้านมีบัพเดียวกันทุกชิ้น: %s' % G.buff_text(Data.SHOP_BUFF), 12, SUB)
+	para('ของจากร้านสุ่มบัพให้ตอนซื้อ เปลี่ยนได้ที่ผู้ปลุกบัพ', 12, SUB)
 	para('มีเงิน 🪙%d · ของตามเลเวลของ%s (Lv %d)\nของล้ำค่า ตำนาน ชิ้นชุด เข็มขัด สร้อย แหวน ไม่มีขาย ต้องดรอปเท่านั้น' % [S.gold, G.title(), G.shop_lv()], 13, INK)
 	para('เสบียง', 14, INK)
 	for pack in Data.STONE_PACKS:
@@ -462,7 +462,7 @@ func _shop_row(s: String, r: int) -> void:
 	var small = '%s · %s' % [Data.RAR[r].n, G.stat1(it)]
 	for a in it.af:
 		small += ' · %s +%d' % [Data.AFF[a[0]], a[1]]
-	small += '\n✨ ' + G.buff_text(it.bf)
+	small += '\n✨ สุ่มบัพตอนซื้อ'
 	var slot: String = s
 	var rar: int = r
 	item_row(G.iname(it) + ('  ▲ดีกว่า' if G.is_better(it) else ''), small, [btn('🪙%d' % cost, func(): G.buy_item(slot, rar), G.S.gold < cost, '#12a150')])
@@ -1577,7 +1577,7 @@ func _active_page(col_: Color) -> void:
 	for n in 4:
 		var i = C.slots[n]
 		if i == null:
-			row.add_child(_tile('＋', 'ว่าง', Color('#45528c'), false, func(): pass, true))
+			row.add_child(_tile('+', 'ว่าง', Color('#45528c'), false, func(): pass, true))
 		else:
 			var idx: int = i
 			var r: String = G.rune(idx)
@@ -1662,7 +1662,7 @@ func _passive_page(col_: Color) -> void:
 		if not G.pslot_open(n):
 			row.add_child(_tile('🔒', 'Lv%d' % Data.PSLOT_LV[n], Color('#45528c'), false, func(): pass, true))
 		elif k == null:
-			row.add_child(_tile('＋', 'ว่าง', Color('#45528c'), false, func(): pass, true))
+			row.add_child(_tile('+', 'ว่าง', Color('#45528c'), false, func(): pass, true))
 		else:
 			var key: String = k
 			row.add_child(_tile(Data.PASSIVES[k].ic, '%s %d' % [Data.PASSIVES[k].n, G.pas_lv(k)], col_, sel_pas == k, func(): _pick_pas(key)))

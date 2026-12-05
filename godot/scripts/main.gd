@@ -183,7 +183,8 @@ func _self_test() -> void:
 	ui.sheet_scroll.scroll_vertical = 600; await shot.call('shop_bottom')
 	ui.open_forge(); await shot.call('forge_list')
 	# buffs: shop goods share one, drops differ, the keeper rerolls
-	print('shop buffs=', Data.SHOP_SLOTS.map(func(s): return G.shop_item(s, 1).bf))
+	print('buff kinds in 200 rolls=', range(200).reduce(func(d, _i): d[G.roll_buff(1)[0]] = true; return d, {}).size())
+	print('mana buff share=', range(20000).filter(func(_i): return G.roll_buff(0)[0] in ['mregen', 'mmax', 'mcost', 'mkill', 'mhit']).size() / 20000.0)
 	print('drop buffs=', range(6).map(func(_i): return G.make_item(10, 1).get('bf')))
 	var wid: int = G.C.eq.w.id
 	var before_bf = G.C.eq.w.bf.duplicate()

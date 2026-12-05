@@ -22,8 +22,14 @@ var font: Font
 
 func _ready() -> void:
 	font = load('res://fonts/Mitr-Medium.ttf')
-	# Mitr has no emoji; browsers give Godot no system fonts, so bundle one as a fallback
-	font.fallbacks = [load('res://fonts/NotoEmoji.ttf')]
+	# Mitr has no emoji. Browsers give Godot no system fonts, so every fallback is bundled
+	# (and system fallback is off in the .import files) to look the same everywhere.
+	# Color emoji first; the mono font only covers what it lacks.
+	font.fallbacks = [
+		load('res://fonts/Twemoji.ttf'),
+		load('res://fonts/NotoEmoji.ttf'),
+		load('res://fonts/NotoSymbols.ttf'),
+	]
 	Painter.font = font
 	S = fresh()
 	C = S.heroes[S.lead]
@@ -32,7 +38,7 @@ func fresh_hero(job: String) -> Dictionary:
 	# starter weapons: ids 1, 4, 7, 10 (unique, and all the same look as before)
 	var wid: int = Data.JOB_ORDER.find(job) * 3 + 1
 	return {job = job, lv = 1, xp = 0, pts = 0, str = 0, vit = 0, agi = 0,
-		eq = {w = {id = wid, s = 'w', r = 0, lv = 1, plus = 0, af = [], bf = Data.SHOP_BUFF.duplicate()}, h = null, a = null, g = null, b = null, f = null, n = null, r = null},
+		eq = {w = {id = wid, s = 'w', r = 0, lv = 1, plus = 0, af = [], bf = roll_buff(0)}, h = null, a = null, g = null, b = null, f = null, n = null, r = null},
 		sk = {}, slots = [0, 1, 2, 3], tier = 0, rune = {}, pas = {}, ps = [null, null, null]}
 
 func fresh() -> Dictionary:
@@ -492,7 +498,13 @@ func gear_bf(k: String) -> int:
 	return n
 
 func roll_buff(r: int) -> Array:
-	var k: String = Data.BUFFS.keys().pick_random()
+	var x: float = randf() * Data.BUFFS.values().reduce(func(n, v): return n + v.w, 0)
+	var k := ''
+	for key in Data.BUFFS:
+		k = key
+		x -= Data.BUFFS[key].w
+		if x < 0:
+			break
 	var d: Dictionary = Data.BUFFS[k]
 	return [k, max(1, int(round(randf_range(d.lo, d.hi) * (1 + .2 * r))))]
 
@@ -879,7 +891,7 @@ func shop_item(s: String, r: int) -> Dictionary:
 		var a: String = {w = 'atk', a = 'hp', h = 'hp', g = 'spd', f = 'hp'}[s]
 		var per = {atk = 2 + lv * .9, hp = 10 + lv * 6, spd = 4 + lv * .6}
 		af.append([a, int(round(per[a]))])
-	return {id = Data.SHOP_LV.find(lv) % 3, s = s, r = r, lv = lv, plus = 0, af = af, bf = Data.SHOP_BUFF.duplicate()}
+	return {id = Data.SHOP_LV.find(lv) % 3, s = s, r = r, lv = lv, plus = 0, af = af} # the buff is rolled on purchase
 
 func price(it) -> int:
 	var v: float = (150 + 60 * it.lv + 6 * it.lv * it.lv) * Data.SHOP_PRICE[it.s] * (3 if it.r else 1)
@@ -895,13 +907,14 @@ func buy_item(s: String, r: int) -> bool:
 		W.toast('กระเป๋าเต็ม ขายของก่อน', '#ff9a9a')
 		return false
 	S.gold -= cost
+	it.bf = roll_buff(r)
 	while S.uid % 3 != it.id: # keep the look that was shown
 		S.uid += 1
 	it.id = S.uid
 	S.uid += 1
 	S.bag.append(it)
 	var wear = is_better(it)
-	W.toast('ซื้อ %s%s' % [iname(it), ' · %sสวมใส่แล้ว' % title() if wear else ' · เก็บในกระเป๋า'], Data.RAR[r].c)
+	W.toast('ซื้อ %s%s\n✨ %s' % [iname(it), ' · %sสวมใส่แล้ว' % title() if wear else ' · เก็บในกระเป๋า', buff_text(it.bf)], Data.RAR[r].c)
 	Sfx.play(900, .2, 'triangle', 1300, .08)
 	if wear:
 		equip(it.id) # saves and redraws
