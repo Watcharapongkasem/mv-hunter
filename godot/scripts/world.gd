@@ -210,6 +210,7 @@ func _zone_boss_step(dt: float) -> void:
 	var m = spawn(b.type, b.lv, spot(zone, 160))
 	m.warden = b.n
 	m.zb = true
+	m.g = b.get('g', m.g) # a painted boss has its own look: no horns and flames on top
 	m.hp = float(b.hp) * (1.0 if SOLO else PARTY_BOSS_HP); m.max = m.hp
 	m.atk = b.atk
 	m.slam = 3.0

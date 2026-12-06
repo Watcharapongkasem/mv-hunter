@@ -889,7 +889,7 @@ static func monster(p: Painter, m: Dictionary, S: Dictionary, T: float, behind: 
 	var is_boss: bool = m.type == 'boss'
 	var d: Dictionary = Data.MT[m.type]
 	var g: int = m.get('g', 0)
-	var s = (2.8 if is_boss else 2.2 if m.warden else 1.45 if m.elite else 1.0) * (1 + g * .05)
+	var s = (2.8 if is_boss else 2.6 if m.get('zb', false) else 2.2 if m.warden else 1.45 if m.elite else 1.0) * (1 + g * .05)
 	var die: float = m.get('die', -1.0) # -1 alive, else 0..1 through the death animation
 	var atk: float = 1 - m.lunge / ATK_T if m.lunge > 0 and die < 0 else -1.0
 	p.save()
@@ -1137,6 +1137,7 @@ const SPRITES := {
 	knight = {h = 44.0, lift = 0.0, dx = 0.0, head = [2, -39]},
 	imp = {h = 36.0, lift = 0.0, dx = -1.5, head = [4.5, -29]},
 	boss = {h = 40.0, lift = 0.0, dx = 0.0, head = [4, -37]},
+	kingmonkey = {h = 40.0, lift = 0.0, dx = 0.0, head = [6, -38]}, # the monkey king of Khao Tang Kuan, cut from his character sheet
 }
 ## monsters that hit with an arm: its shoulder (share of the picture, printed by make_sprites.gd)
 ## and the angle it is raised to, then swung down to; big = how much it swells so it can be seen
@@ -1230,7 +1231,7 @@ static func _swing(a: float) -> float:
 static func _attack_pose(p: Painter, type: String, a: float) -> void:
 	var k = _swing(a)
 	var back = maxf(-k, 0); var hit = maxf(k, 0)
-	if ARMS.has(type): # the arm does the hitting, the body only leans into it
+	if ARMS.has(type) or type == 'kingmonkey': # the arm does the hitting, the body only leans into it
 		_strike(p, back, hit, 3, 0.0, .06)
 		return
 	match type:

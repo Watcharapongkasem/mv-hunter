@@ -76,7 +76,7 @@ const MERMAID := 7
 const ZBOSS := {
 	1: {n='จอมเกราะหินแห่งลานตึก', type='lizard', lv=12, hp=9000, atk=70.0, minion='crab', mlv=8},
 	5: {n='จอมพลอเวจี', type='knight', lv=45, hp=140000, atk=1500.0, minion='imp', mlv=44},
-	6: {n='พญาลิงเขาตังกวน', type='monkey', lv=16, hp=30000, atk=300.0, minion='bat', mlv=14},
+	6: {n='พญาลิงเขาตังกวน', type='kingmonkey', g=0, lv=16, hp=30000, atk=300.0, minion='bat', mlv=14},
 	7: {n='นางเงือกพิโรธ', type='ghost', lv=25, hp=70000, atk=520.0, minion='slime', mlv=24},
 }
 
@@ -260,6 +260,7 @@ const MT := {
 	eye={n='เนตรแก้วลอย',hp=38,atk=9,v=42,rg=115,cd=1.7,h=52,fly=1},
 	knight={n='อัศวินหุ่นแก้ว',hp=85,atk=10,v=42,rg=30,cd=1.5,h=56,fly=0},
 	imp={n='ภูตเพลิง',hp=42,atk=9,v=66,rg=24,cd=1.0,h=45,fly=0},
+	kingmonkey={n='พญาลิงเขาตังกวน',hp=42,atk=6,v=44,rg=48,cd=1.6,h=40,fly=0}, # only the zone boss of Khao Tang Kuan (Data.ZBOSS)
 }
 
 const RAR := [
@@ -489,7 +490,7 @@ static func mgrade(lv) -> int:
 ## top of the head per monster type, for horns and crowns
 const HEAD := {monkey=[6.5,-23], bird=[7,-33.5], lizard=[14,-15], snake=[9,-26], dog=[11,-23], slime=[0,-23],
 	bat=[0,-32.5], spider=[7,-16], toad=[5,-24], shroom=[0,-31], crab=[0,-19], ghost=[0,-43], golem=[.5,-39],
-	eye=[0,-39], knight=[0,-42], imp=[2,-28]}
+	eye=[0,-39], knight=[0,-42], imp=[2,-28], kingmonkey=[6,-38]}
 # [body, trim, cape, hair]
 const CLOTH := [
 	[['#2563eb','#ffd23f','#d6204a','#161017'],['#b91c1c','#f4f4f5','#1f2937','#161017'],['#4b7a3a','#e8d9a0','#33502a','#161017']],
