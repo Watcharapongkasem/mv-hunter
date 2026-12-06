@@ -121,7 +121,7 @@ func new_hero(c: Dictionary) -> Dictionary:
 	var cd = []
 	cd.resize(Data.SKILLS.size())
 	cd.fill(0.0)
-	return {c = c, down = 0.0, x = 556.0, y = 358.0, face = 1, cd = cd, shield = 0.0, rage = 0.0, rageAtk = 0.0,
+	return {c = c, down = 0.0, x = 373.0, y = 225.0, face = 1, cd = cd, shield = 0.0, rage = 0.0, rageAtk = 0.0,
 		chain = null, potCd = 0.0, wait = 0.0, swing = 0.0, spin = 0.0, flash = 0.0, hp = 1.0, mp = 1.0, mpotCd = 0.0, moving = false,
 		chase = null, best = 0.0, since = 0.0,
 		buff = {}, aura_t = 0.0, lab_t = 0.0, cls_t = 0.0, # buff: skill index -> seconds left; *_t: set effect timers
@@ -162,7 +162,7 @@ func dist(a, b) -> float:
 	return Vector2(a.x, a.y).distance_to(Vector2(b.x, b.y))
 
 func spot(z: int, far := 0.0) -> Vector2:
-	var r: Array = Data.ZONES[z].rect
+	var r: Array = dun.rect if dun != null and dun.has('rect') else Data.ZONES[z].rect
 	var q = Vector2.ZERO
 	for i in 60:
 		q = Vector2(randf_range(r[0], r[2]), randf_range(r[1], r[3]))
@@ -209,6 +209,12 @@ func outdoors() -> void:
 	nav.outdoors()
 	map_changed.emit()
 
+## the painted scene of the zone the party is in (empty outside one)
+func scene() -> Dictionary:
+	if dun != null:
+		return Data.INTERIOR.get(Data.DUN[dun.i].theme, {})
+	return Data.SCENES.get(zone, {})
+
 func in_market() -> bool:
 	return dun == null and zone == Data.MARKET
 
@@ -230,16 +236,20 @@ func travel(z: int) -> void:
 		toast('ต้อง Lv %d' % Data.ZONES[z].need)
 		return
 	var was_in = dun != null
+	var was_scene = nav.scene_on
 	dun = null
-	if was_in:
+	zone = z
+	if Data.SCENES.has(z):
+		nav.use_scene(Data.SCENES[z], Vector2(Data.ZONES[z].start[0], Data.ZONES[z].start[1]))
+		map_changed.emit()
+	elif was_in or was_scene:
 		nav.outdoors()
 		map_changed.emit()
-	zone = z
 	S.zone = z
 	clear_monsters(); DR.clear(); PR.clear(); boss = null
 	gather(Vector2(Data.ZONES[z].start[0], Data.ZONES[z].start[1]))
 	if z == 2:
-		boss = spawn('boss', 10, Vector2(620, 345))
+		boss = spawn('boss', 10, Vector2(335, 235))
 		toast('👑 พญาวานรแก้ว! หลบวงสีแดง', '#ff8ad8')
 		Sfx.play(80, 1.2, 'sawtooth', 45, .12)
 		shake = .6
@@ -251,6 +261,22 @@ func travel(z: int) -> void:
 # ---------- inside the school buildings ----------
 func build_floor() -> void:
 	var d: Dictionary = Data.DUN[dun.i]
+	var sc: Dictionary = scene()
+	if not sc.is_empty(): # a painted room
+		var k: float = sc.scale
+		walls = []
+		props = []
+		dun.start = sc.start * k
+		dun.stairs = sc.stairs * k
+		dun.boss = sc.boss * k
+		var lo = Vector2(1e9, 1e9); var hi = Vector2(-1e9, -1e9)
+		for shape in sc.floor:
+			for q in shape:
+				lo = Vector2(min(lo.x, q[0]), min(lo.y, q[1])); hi = Vector2(max(hi.x, q[0]), max(hi.y, q[1]))
+		dun.rect = [lo.x * k, lo.y * k, hi.x * k, hi.y * k]
+		nav.use_scene(sc, dun.start)
+		map_changed.emit()
+		return
 	var R = Data.IN_RECT
 	var x = R.position.x; var y = R.position.y; var w = R.size.x; var h = R.size.y
 	walls = [[x, y, w, 16], [x, y + h - 8, w, 8], [x, y, 8, h], [x + w - 8, y, 8, h]]
@@ -289,6 +315,7 @@ func build_floor() -> void:
 				grid[j * nav.GW + i] = rc[4]
 	dun.start = Vector2(x + 28, y + 168)
 	dun.stairs = Vector2(x + w - 36, y + 168)
+	nav.scene_on = false
 	nav.set_grid(grid)
 	nav.flood(dun.start.x, dun.start.y)
 	map_changed.emit()
@@ -316,7 +343,8 @@ func floor_start() -> void:
 	for i in n:
 		spawn(d.types.pick_random(), lv, spot(3, 130), randf() < .06)
 	if last:
-		var m = spawn(d.boss, lv + 1, nav.free_near(Data.IN_RECT.position.x + 448, Data.IN_RECT.position.y + 72))
+		var at: Vector2 = dun.boss if dun.has('boss') else Vector2(Data.IN_RECT.position.x + 448, Data.IN_RECT.position.y + 72)
+		var m = spawn(d.boss, lv + 1, nav.free_near(at.x, at.y))
 		m.warden = d.bn
 		m.hp = round(m.hp * 14); m.max = m.hp
 		m.atk *= 1.5
@@ -1047,7 +1075,7 @@ func update(dt: float) -> void:
 	if zone == 2 and boss == null:
 		boss_t -= dt
 		if boss_t <= 0 and dead_t <= 0:
-			boss = spawn('boss', 10, Vector2(620, 345))
+			boss = spawn('boss', 10, Vector2(335, 235))
 			toast('👑 พญาวานรแก้วกลับมา!', '#ff8ad8')
 			boss_t = 45
 	G.quest()

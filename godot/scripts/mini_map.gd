@@ -12,13 +12,15 @@ var sel = null # [kind, i] chosen by tapping
 var view := Rect2(300, 70, 1220, 540) # the school grounds; the roads and trees around them are left out
 var map: WorldMap
 var p = Painter.new()
+var _room_tex = {}
 
 func _init(is_floor := false) -> void:
 	indoor = is_floor
 	clip_contents = true
 	mouse_filter = MOUSE_FILTER_STOP if not indoor else MOUSE_FILTER_IGNORE
 	if indoor:
-		view = Data.IN_RECT.grow(6)
+		var sc: Dictionary = W.scene()
+		view = Rect2(Vector2.ZERO, sc.px * sc.scale) if not sc.is_empty() else Data.IN_RECT.grow(6)
 	else:
 		# the school drawing itself; drawn behind this control so the markers go on top
 		map = WorldMap.new()
@@ -77,7 +79,7 @@ func _gui_input(e: InputEvent) -> void:
 		best = ['zone', 2]
 	if best == null:
 		for i in 2:
-			var z: Array = Data.ZONES[i].rect
+			var z: Array = Data.ZONES[i].get('map', Data.ZONES[i].rect)
 			if Rect2(z[0], z[1], z[2] - z[0], z[3] - z[1]).grow(10).has_point(w):
 				best = ['zone', i]
 	if best != null:
@@ -113,7 +115,7 @@ func _draw_school(s: float) -> void:
 	# zones
 	for i in 2:
 		var z: Dictionary = Data.ZONES[i]
-		var r: Array = z.rect
+		var r: Array = z.get('map', z.rect)
 		var lock: bool = G.plv() < z.need
 		var here: bool = W.dun == null and W.zone == i
 		var c = '#8a94a6' if lock else '#2fb36a' if i == 0 else '#e0861a'
@@ -169,11 +171,18 @@ func _draw_floor(s: float) -> void:
 	var R: Rect2 = Data.IN_RECT
 	var th: Array = Data.THEME[Data.DUN[W.dun.i].theme] if W.dun != null else Data.THEME.office
 	p.rect(view.position.x, view.position.y, view.size.x, view.size.y, '#0b1030')
-	p.rect(R.position.x, R.position.y, R.size.x, R.size.y, th[0])
-	for r in W.walls:
-		p.rect(r[0], r[1], r[2], r[3], th[2])
-	for r in W.props:
-		p.rect(r[0], r[1] - 5, r[2], r[3] + 5, th[3])
+	var sc: Dictionary = W.scene()
+	if not sc.is_empty():
+		if not _room_tex.has(sc.img):
+			_room_tex[sc.img] = load(sc.img) if ResourceLoader.exists(sc.img) else null
+		if _room_tex[sc.img] != null:
+			p.sprite(_room_tex[sc.img], view)
+	else:
+		p.rect(R.position.x, R.position.y, R.size.x, R.size.y, th[0])
+		for r in W.walls:
+			p.rect(r[0], r[1], r[2], r[3], th[2])
+		for r in W.props:
+			p.rect(r[0], r[1] - 5, r[2], r[3] + 5, th[3])
 	if W.dun == null:
 		return
 	var st: Vector2 = W.dun.stairs

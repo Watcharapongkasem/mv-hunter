@@ -37,7 +37,32 @@ static func h2(n: float) -> float:
 
 func show_outdoors() -> void:
 	indoor = false
+	scene = {}
 	queue_redraw()
+
+## a zone with its own painted picture (Data.SCENES)
+var scene: Dictionary = {}
+var _scene_tex = {}
+
+func show_scene(sc: Dictionary) -> void:
+	indoor = false
+	scene = sc
+	queue_redraw()
+
+func _draw_scene() -> void:
+	var k: float = scene.scale
+	var size: Vector2 = scene.px * k
+	draw_rect(Rect2(-200, -200, size.x + 400, size.y + 400), Color('#122046'))
+	if not _scene_tex.has(scene.img):
+		_scene_tex[scene.img] = load(scene.img) if ResourceLoader.exists(scene.img) else null
+	var tex: Texture2D = _scene_tex[scene.img]
+	if tex != null:
+		draw_texture_rect(tex, Rect2(Vector2.ZERO, size), false)
+	if '--grid' in OS.get_cmdline_user_args(): # debug: tint everything nobody can walk on
+		for j in W.nav.GH:
+			for i in W.nav.GW:
+				if W.nav.solid[j * W.nav.GW + i] == 1 and i * Nav.CS < size.x and j * Nav.CS < size.y:
+					draw_rect(Rect2(i * Nav.CS, j * Nav.CS, Nav.CS, Nav.CS), Color(1, 0, 0, .38))
 
 func show_floor(theme: String, w: Array, pr: Array) -> void:
 	indoor = true
@@ -50,6 +75,9 @@ func show_floor(theme: String, w: Array, pr: Array) -> void:
 var only = {}
 
 func _draw() -> void:
+	if not scene.is_empty() and only.is_empty():
+		_draw_scene()
+		return
 	p.begin(self)
 	if not only.is_empty():
 		building(only)

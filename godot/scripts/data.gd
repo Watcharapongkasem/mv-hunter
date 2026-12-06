@@ -54,21 +54,142 @@ static func places() -> Array:
 	return P
 
 const ZONES := [
-	{n='โซน A · สนามกีฬา', lv='Lv 1–5', rect=[400,285,730,425], start=[556,358], types=['monkey','bird','dog','slime'], min=1, max=4, count=22, need=1},
-	{n='โซน D · ลานตึกเรียน', lv='Lv 5–9', rect=[975,150,1480,455], start=[1000,440], types=['lizard','snake','spider','toad','crab','shroom'], min=5, max=8, count=32, need=4},
-	{n='รังพญาวานร', lv='บอส Lv 10', rect=[400,285,730,425], start=[450,400], types=[], min=10, max=10, count=0, need=7},
+	{n='โซน A · สนามกีฬา', lv='Lv 1–5', rect=[165,110,585,245], map=[400,285,730,425], start=[373,225], types=['monkey','bird','dog','slime'], min=1, max=4, count=22, need=1},
+	{n='โซน D · ลานตึกเรียน', lv='Lv 5–9', rect=[150,100,450,320], map=[975,150,1480,455], start=[310,210], types=['lizard','snake','spider','toad','crab','shroom'], min=5, max=8, count=32, need=4},
+	{n='รังพญาวานร', lv='บอส Lv 10', rect=[150,190,540,330], map=[400,285,730,425], start=[300,265], types=[], min=10, max=10, count=0, need=7},
 	{n='ในอาคาร', lv='', rect=[504,184,1030,488], start=[524,328], types=[], min=1, max=99, count=0, need=99},
-	{n='ตลาดสวัสดิการ', lv='ปลอดภัย', rect=[800,256,872,308], start=[836,309], types=[], min=1, max=1, count=0, need=1},
+	{n='ตลาดสวัสดิการ', lv='ปลอดภัย', rect=[60,190,600,360], map=[800,256,872,308], start=[336,250], types=[], min=1, max=1, count=0, need=1},
 ]
+
+# ---------- painted scenes: a zone with its own picture instead of the drawn school map ----------
+## zone index -> {img, scale (world units per picture pixel), px (picture size), block (rects in picture pixels nobody can walk into)}
+## The picture sits at the top-left corner of the world; the walkable grid is built from "block" (see Nav.scene_grid).
+const SCENE_A := {
+	img = 'res://art/scene/zone_a.jpg', scale = 0.5, px = Vector2(1344, 756),
+	block = [
+		[0, 0, 1344, 95], [585, 0, 330, 140], [0, 0, 62, 756], [1295, 0, 49, 756], # trees, fence and the stand along the top and the sides
+		[0, 590, 310, 166], [160, 455, 90, 110], # gym corner and the planter on the left
+		[385, 515, 380, 200], [893, 540, 222, 185], # the two Thai buildings
+		[1120, 560, 180, 196], [0, 725, 1344, 31], # bike rack, bottom edge
+		[1230, 130, 70, 150], # hedge on the right
+	]}
+## zone D: a stone plaza between the school buildings. "poly" = slanted blocked shapes (picture pixels)
+const SCENE_D := {
+	img = 'res://art/scene/zone_d.jpg', scale = 0.5, px = Vector2(1344, 756),
+	block = [],
+	poly = [
+		[[0,0],[740,0],[740,95],[620,175],[490,265],[380,320],[290,385],[290,440],[300,520],[330,600],[335,756],[0,756]], # the long school building and the left side
+		[[335,756],[380,640],[445,598],[625,690],[650,756]], # small house at the bottom
+		[[740,0],[1344,0],[1344,330],[1300,330],[1200,350],[1100,330],[1040,300],[1010,260],[960,220],[900,200],[840,185],[740,130]], # top building and the cottage garden
+		[[1344,330],[1100,330],[940,420],[850,490],[860,560],[960,650],[1060,725],[1344,756]], # the big hall
+		[[585,285],[720,215],[820,260],[740,290],[640,300]], # flower bed with benches
+		[[310,430],[400,385],[470,350],[490,375],[380,450],[330,470]], # hedges and benches on the left
+		[[905,330],[950,320],[1040,380],[1000,395],[930,370]], # grass patch on the right
+		[[545,555],[590,545],[660,585],[620,605],[560,590]], # small bed at the bottom
+	]}
+## the boss lair: the ruined field at dusk, the rune circle in the middle is where the boss stands
+const SCENE_B := {
+	img = 'res://art/scene/zone_boss.jpg', scale = 0.5, px = Vector2(1344, 756),
+	block = [[1270, 0, 74, 756], [0, 725, 1344, 31]],
+	poly = [
+		[[0,0],[1344,0],[1344,330],[1100,340],[900,330],[700,335],[500,340],[300,350],[150,380],[0,400]], # sky, stands, scoreboard and the school
+		[[0,330],[130,360],[130,640],[0,756]], # left goal post and crystals
+		[[0,640],[200,640],[440,670],[440,756],[0,756]], # vines at the bottom left
+		[[1140,540],[1344,500],[1344,680],[1200,680]], # crystals on the right
+		[[775,650],[830,585],[890,620],[880,700],[800,700]], # crystals at the bottom
+	]}
+## the market plaza: the four stalls stand along the top, the merchants in front of them
+const SCENE_M := {
+	img = 'res://art/scene/zone_market.jpg', scale = 0.5, px = Vector2(1344, 756),
+	block = [[0, 0, 1344, 340], [0, 735, 1344, 21], [1320, 0, 24, 756]],
+	poly = [
+		[[0,340],[70,340],[80,410],[190,450],[190,560],[110,600],[0,615]], # crates and the bush on the left
+		[[1160,420],[1280,380],[1344,370],[1344,600],[1250,590],[1170,520]], # fountain, sign and bench on the right
+	]}
+const SCENES := {0: SCENE_A, 1: SCENE_D, 2: SCENE_B, 4: SCENE_M}
+
+## the floors inside the buildings, by theme (Data.DUN[i].theme): one picture each. All coordinates are picture
+## pixels: "floor" = where you can walk, start / stairs / boss = where the party enters, the way up and the warden.
+const INTERIOR := {
+	## a whole floor with a hallway and six rooms (the doorways are the gaps in the floor shapes)
+	'office': {img = 'res://art/scene/in_office.jpg', scale = 0.65, px = Vector2(1344, 756),
+		floor = [
+			[[150,370],[1095,370],[1110,468],[150,458]], # the hallway
+			[[150,210],[465,210],[465,277],[347,277],[347,368],[297,368],[297,277],[140,277]], # principal's office
+			[[520,185],[850,185],[850,277],[703,277],[703,368],[640,368],[640,277],[520,277]], # teachers' room
+			[[880,165],[1150,165],[1150,277],[1020,277],[1020,368],[967,368],[967,277],[880,277]], # records room
+			[[385,455],[432,455],[432,578],[385,578]], [[120,575],[480,575],[480,705],[120,705]], # meeting room and its doorway
+			[[640,455],[702,455],[702,578],[640,578]], [[540,578],[875,578],[875,708],[540,708]], # storeroom and its doorway
+			[[1002,460],[1056,460],[1056,578],[1002,578]], [[880,570],[1290,570],[1290,708],[880,708]], # reception and its doorway
+		],
+		block = [[190,600,225,85]], # the meeting table; the other furniture is walked past
+		start = Vector2(215,415), stairs = Vector2(1060,420), boss = Vector2(900,420)},
+	'class': {img = 'res://art/scene/in_class.jpg', scale = 0.65, px = Vector2(1344, 756),
+		floor = [
+			[[115,340],[1130,340],[1140,440],[75,440]], # the hallway
+			[[190,145],[495,145],[495,262],[410,262],[410,345],[345,345],[345,262],[190,262]], # classroom
+			[[520,150],[830,150],[830,255],[775,255],[775,345],[710,345],[710,255],[520,255]], # art room
+			[[850,150],[1170,150],[1170,258],[1090,258],[1090,345],[1010,345],[1010,258],[850,258]], # music room
+			[[370,440],[440,440],[440,540],[370,540]], [[150,540],[480,540],[480,675],[120,675]], # computer room
+			[[570,440],[640,440],[640,545],[570,545]], [[500,545],[865,545],[865,670],[500,670]], # teachers' lounge
+			[[925,440],[990,440],[990,545],[925,545]], [[910,545],[1215,545],[1235,680],[900,680]], # supply room
+		],
+		start = Vector2(150,395), stairs = Vector2(1105,390), boss = Vector2(900,395)},
+	'lib': {img = 'res://art/scene/in_lib.jpg', scale = 0.65, px = Vector2(1344, 756),
+		floor = [
+			[[150,350],[1110,350],[1130,440],[1070,478],[150,462]], # the hallway
+			[[180,150],[500,150],[500,262],[355,262],[355,345],[300,345],[300,262],[200,262]], # reading room
+			[[535,110],[820,110],[820,262],[705,262],[705,350],[640,350],[640,262],[535,262]], # rare books vault
+			[[880,190],[1100,190],[1100,262],[1050,262],[1050,350],[995,350],[995,262],[880,262]], # map room
+			[[282,455],[335,455],[335,540],[282,540]], [[130,545],[465,545],[465,680],[95,680]], # scriptorium
+			[[640,455],[712,455],[712,548],[640,548]], [[500,548],[865,548],[865,685],[490,685]], # study nook
+			[[1010,455],[1075,455],[1075,548],[1010,548]], [[890,548],[1240,548],[1240,685],[880,685]], # archive
+		],
+		start = Vector2(215,420), stairs = Vector2(1095,410), boss = Vector2(900,415)},
+	'lab': {img = 'res://art/scene/in_lab.jpg', scale = 0.65, px = Vector2(1344, 756),
+		floor = [
+			[[130,342],[1100,342],[1115,438],[100,455]], # the hallway
+			[[245,165],[455,165],[455,250],[365,250],[365,342],[295,342],[295,250],[245,250]], # chemistry lab
+			[[540,130],[820,130],[820,248],[708,248],[708,342],[640,342],[640,248],[540,248]], # biology lab
+			[[865,135],[1190,135],[1190,248],[1030,248],[1030,342],[968,342],[968,248],[865,248]], # physics lab
+			[[275,455],[355,455],[355,545],[275,545]], [[150,545],[470,545],[465,700],[100,700]], # prep room
+			[[640,455],[715,455],[715,550],[640,550]], [[520,550],[850,550],[870,700],[480,700]], # greenhouse
+			[[995,455],[1075,455],[1075,545],[995,545]], [[890,545],[1260,545],[1280,700],[890,700]], # storeroom
+		],
+		start = Vector2(190,395), stairs = Vector2(1080,395), boss = Vector2(880,395)},
+	'hall': {img = 'res://art/scene/in_hall.jpg', scale = 0.65, px = Vector2(1344, 756),
+		floor = [
+			[[130,350],[1090,350],[1105,432],[70,455]], # the hallway
+			[[190,165],[495,165],[495,240],[355,240],[355,350],[295,350],[295,240],[190,240]], # banquet room
+			[[585,195],[770,195],[770,242],[710,242],[710,350],[635,350],[635,242],[585,242]], # theatre
+			[[870,110],[1120,110],[1120,240],[1050,240],[1050,350],[990,350],[990,240],[870,240]], # robing room
+			[[278,455],[335,455],[335,548],[278,548]], [[115,548],[445,548],[445,685],[100,685]], # trophy room
+			[[622,455],[715,455],[715,548],[622,548]], [[495,550],[850,550],[850,690],[480,690]], # meeting room
+			[[1010,455],[1065,455],[1065,548],[1010,548]], [[900,548],[1240,548],[1260,690],[895,690]], # kitchen
+		],
+		block = [[560,590,235,95]], # the long meeting table
+		start = Vector2(210,400), stairs = Vector2(1070,395), boss = Vector2(880,400)},
+	'tower': {img = 'res://art/scene/in_tower.jpg', scale = 0.65, px = Vector2(1344, 756),
+		floor = [
+			[[150,350],[1190,350],[1195,412],[110,418]], # the glass causeway
+			[[235,195],[470,195],[495,260],[445,295],[365,295],[365,350],[285,350],[285,295],[235,295],[205,255]], # crystal chamber
+			[[560,185],[800,185],[820,250],[770,290],[700,290],[700,350],[630,350],[630,290],[580,290],[540,250]], # rune chamber
+			[[880,190],[1130,190],[1150,250],[1100,290],[1045,290],[1045,350],[975,350],[975,290],[900,290],[870,250]], # observatory
+			[[268,415],[335,415],[335,490],[268,490]], [[160,485],[440,485],[465,540],[450,620],[400,650],[190,650],[125,600]], # library
+			[[635,415],[700,415],[700,495],[635,495]], [[530,490],[800,490],[830,545],[810,620],[760,650],[560,650],[510,600]], # mirror chamber
+			[[1000,415],[1060,415],[1060,495],[1000,495]], [[915,490],[1190,490],[1230,545],[1210,620],[1160,650],[930,650],[890,600]], # treasure chamber
+		],
+		start = Vector2(190,385), stairs = Vector2(1170,385), boss = Vector2(900,385)},
+}
 
 # ---------- the market: the only safe place, where the merchants stand ----------
 const MARKET := 4 # index in ZONES
-const MARKET_SPOT := Vector2(836, 276)
+const MARKET_SPOT := Vector2(836, 276) # where the market is marked on the school map
 const NPCS := {
-	shop={n='ร้านค้า', ic='🛒', x=798.0, y=270.0},
-	forge={n='ช่างตีบวก', ic='⚒️', x=824.0, y=256.0},
-	gacha={n='ตู้กาชา', ic='🎰', x=852.0, y=270.0},
-	buff={n='ปลุกบัพ', ic='✨', x=878.0, y=256.0},
+	shop={n='ร้านค้า', ic='🛒', x=115.0, y=178.0},
+	forge={n='ช่างตีบวก', ic='⚒️', x=262.0, y=175.0},
+	gacha={n='ตู้กาชา', ic='🎰', x=430.0, y=178.0},
+	buff={n='ปลุกบัพ', ic='✨', x=565.0, y=175.0},
 }
 ## the shop sells weapons and outfits, only ธรรมดา and หายาก. Everything else (ล้ำค่า, ตำนาน,
 ## set pieces, belts, necklaces, rings) has to drop.

@@ -1,7 +1,7 @@
 extends Node2D
 ## Builds the scene: map, glow layers, Y-sorted actors, lighting, camera and the UI.
 
-const ZONE_TINT := [Color(0.9, 0.91, 0.96), Color(0.86, 0.84, 0.94), Color(0.78, 0.58, 0.68), Color(0.86, 0.86, 1.0), Color(1.0, 0.96, 0.9)]
+const ZONE_TINT := [Color(0.9, 0.91, 0.96), Color(0.86, 0.84, 0.94), Color(0.95, 0.9, 0.96), Color(0.86, 0.86, 1.0), Color(1.0, 0.96, 0.9)]
 
 var world_map: WorldMap
 var windows: Node2D
@@ -268,6 +268,16 @@ func _self_test() -> void:
 	W.enter(0)
 	await get_tree().create_timer(5).timeout
 	await shot.call('dungeon')
+	zoom_mul = 0.2 # as far out as the picture allows: the whole floor in one shot
+	for i in range(0, Data.DUN.size()): # every building's floor
+		if i > 0:
+			G.S.dun[str(i - 1)] = Data.DUN[i - 1].floors
+		W.enter(i)
+		await get_tree().create_timer(2.5).timeout
+		await shot.call('floor_%d' % i)
+	zoom_mul = 1.0
+	W.enter(0)
+	await get_tree().create_timer(1.0).timeout
 	ui.open_map(); await get_tree().process_frame; await shot.call('map_dungeon')
 	ui.close_sheet()
 	W.travel(1)
@@ -436,7 +446,7 @@ static func _covers(o, x: float, y: float) -> bool:
 
 func _update_xray() -> void:
 	var holes = {}
-	if W.dun == null:
+	if W.dun == null and W.scene().is_empty():
 		for a in actors.get_children():
 			if not a.visible or a.kind in ['pet', 'npc'] or a.fly:
 				continue
@@ -469,7 +479,9 @@ func _update_xray() -> void:
 			n.material.set_shader_parameter('count', list.size())
 
 func _on_map() -> void:
-	if W.dun != null:
+	if not W.scene().is_empty():
+		world_map.show_scene(W.scene())
+	elif W.dun != null:
 		world_map.show_floor(Data.DUN[W.dun.i].theme, W.walls, W.props)
 	else:
 		world_map.show_outdoors()
@@ -487,10 +499,17 @@ func _process(dt: float) -> void:
 	W.perf_add('warm', Time.get_ticks_usec() - tw)
 	_update_xray()
 	var vs = get_viewport_rect().size
-	cam.zoom = Vector2.ONE * (2.3 if vs.x < 600 else 3.0) * zoom_mul
+	var z: float = (2.3 if vs.x < 600 else 3.0) * zoom_mul
+	var sc: Dictionary = W.scene()
+	var bw: float = Data.WW; var bh: float = Data.WH # what the camera may show
+	if not sc.is_empty():
+		bw = sc.px.x * sc.scale; bh = sc.px.y * sc.scale
+		z = max(z, vs.x / bw, vs.y / bh) # a picture is never smaller than the screen: no dark bars
+	cam.zoom = Vector2.ONE * z
 	var f: Dictionary = W.front()
 	var hx = vs.x / 2 / cam.zoom.x; var hy = vs.y / 2 / cam.zoom.y
-	var tx: float = clamp(f.x, hx, Data.WW - hx); var ty: float = clamp(f.y - 8, hy, Data.WH - hy)
+	var tx: float = clamp(f.x, hx, bw - hx) if bw > hx * 2 else bw / 2
+	var ty: float = clamp(f.y - 8, hy, bh - hy) if bh > hy * 2 else bh / 2
 	var k = 1 - pow(.86, dt * 60)
 	cam.position += (Vector2(tx, ty) - cam.position) * k
 	cam.offset = Vector2(randf_range(-6, 6), randf_range(-6, 6)) * W.shake / cam.zoom.x if W.shake > 0 else Vector2.ZERO

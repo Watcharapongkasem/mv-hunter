@@ -28,7 +28,7 @@ func _draw() -> void:
 
 ## warm light from the classroom windows (drawn once)
 func _windows() -> void:
-	if W.dun != null:
+	if W.dun != null or not W.scene().is_empty():
 		return
 	for o in Data.places():
 		if o.h > 20:

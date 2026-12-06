@@ -67,9 +67,60 @@ func set_grid(g: PackedByteArray) -> void:
 	_apply()
 
 func outdoors() -> void:
+	scene_on = false
 	set_grid(out_grid)
 	flood(Data.CORE.x, Data.CORE.y)
 
+## true while a painted scene is the ground (no drawn buildings to hide behind)
+var scene_on = false
+var _scene_grids = {}
+
+## the walkable grid of a painted scene: the picture's area, minus its blocked rects
+func scene_grid(sc: Dictionary) -> PackedByteArray:
+	if _scene_grids.has(sc.img):
+		return _scene_grids[sc.img]
+	var g = PackedByteArray()
+	g.resize(GW * GH)
+	g.fill(1)
+	var k: float = sc.scale
+	var area = Rect2(Vector2.ZERO, sc.px * k)
+	var floors: Array = []
+	for shape in sc.get('floor', []): # an indoor picture: only inside these shapes can you walk
+		var pts = PackedVector2Array()
+		for q in shape:
+			pts.append(Vector2(q[0], q[1]) * k)
+		floors.append(pts)
+	for j in GH:
+		for i in GW:
+			var c = Vector2(i * CS + CS / 2.0, j * CS + CS / 2.0)
+			var ok: bool = area.has_point(c)
+			if ok and not floors.is_empty():
+				ok = floors.any(func(pts): return Geometry2D.is_point_in_polygon(c, pts))
+			if ok:
+				g[j * GW + i] = 0
+	for b in sc.get('block', []):
+		var r = Rect2(b[0] * k, b[1] * k, b[2] * k, b[3] * k)
+		for j in range(int(r.position.y / CS), int(ceil(r.end.y / CS))):
+			for i in range(int(r.position.x / CS), int(ceil(r.end.x / CS))):
+				if i >= 0 and j >= 0 and i < GW and j < GH:
+					g[j * GW + i] = 1
+	for shape in sc.get('poly', []):
+		var pts = PackedVector2Array()
+		for q in shape:
+			pts.append(Vector2(q[0], q[1]) * k)
+		for j in GH:
+			for i in GW:
+				if Geometry2D.is_point_in_polygon(Vector2(i * CS + CS / 2.0, j * CS + CS / 2.0), pts):
+					g[j * GW + i] = 1
+	_scene_grids[sc.img] = g
+	return g
+
+func use_scene(sc: Dictionary, at: Vector2) -> void:
+	scene_on = true
+	set_grid(scene_grid(sc))
+	if solid_at(at.x, at.y):
+		push_error('scene start %s is inside a blocked rect' % at)
+	flood(at.x, at.y)
 func flood(x: float, y: float) -> void:
 	seen.fill(0)
 	main_cells.clear()
@@ -177,6 +228,8 @@ func nav(o: Dictionary, tx: float, ty: float, v: float, dt: float) -> bool:
 
 ## for drawing: is a unit standing behind a building?
 func behind(x: float, y: float) -> bool:
+	if scene_on:
+		return false
 	for o in bld:
 		if in_foot(o, x, y):
 			continue
