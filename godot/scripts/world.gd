@@ -272,7 +272,7 @@ func music_track() -> String:
 		return 'dungeon_boss' if dun.get('last', false) else 'dungeon'
 	if zone == Data.MARKET:
 		return 'market'
-	return 'zone%d' % (1 if zone == Data.ABYSS else zone)
+	return 'zone%d' % (1 if zone >= Data.ABYSS else zone)
 
 func travel(z: int) -> void:
 	if G.plv() < Data.ZONES[z].need:
@@ -1162,7 +1162,7 @@ func update(dt: float) -> void:
 	if dun != null and not dun.clear and M.is_empty() and dead_t <= 0:
 		floor_clear()
 	pet_step(dt)
-	if dun == null and (zone < 2 or zone == Data.ABYSS) and randf() < dt * 1.1:
+	if dun == null and Data.ZONES[zone].count > 0 and randf() < dt * 1.1:
 		populate()
 	_zone_boss_step(dt)
 	if zone == 2 and boss == null:

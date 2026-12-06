@@ -61,6 +61,8 @@ static func short_name(n: String) -> String:
 
 const BOSS_SPOT := Vector2(620, 345)
 const ABYSS_SPOT := Vector2(1380, 100) # the plaza after Lv 40
+const HILL_SPOT := Vector2(1475, 565) # outside the school: the east gate leads to the hill, the west one to the beach
+const BEACH_SPOT := Vector2(345, 575)
 
 func _gui_input(e: InputEvent) -> void:
 	var down = (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or (e is InputEventScreenTouch and e.pressed)
@@ -80,6 +82,10 @@ func _gui_input(e: InputEvent) -> void:
 		best = ['zone', 2]
 	if best == null and w.distance_to(ABYSS_SPOT) < r:
 		best = ['zone', Data.ABYSS]
+	if best == null and w.distance_to(HILL_SPOT) < r:
+		best = ['zone', Data.TANGKUAN]
+	if best == null and w.distance_to(BEACH_SPOT) < r:
+		best = ['zone', Data.MERMAID]
 	if best == null:
 		for i in 2:
 			var z: Array = Data.ZONES[i].get('map', Data.ZONES[i].rect)
@@ -132,7 +138,7 @@ func _draw_school(s: float) -> void:
 		p.text(name, (r[0] + r[2]) / 2, r[1] + ts * 1.1, ts, c, '#ffffff', 2.5)
 		p.text(z.lv, (r[0] + r[2]) / 2, r[1] + ts * 2.2, ts * .85, '#17335c', '#ffffff', 2.5)
 	# monsters on the grounds
-	if W.dun == null:
+	if W.dun == null and not Data.ZONES[W.zone].get('out', false):
 		for m in W.M:
 			if m.dead:
 				continue
@@ -147,6 +153,8 @@ func _draw_school(s: float) -> void:
 	_marker(Data.MARKET_SPOT, '🛒', 'ตลาด', false, mon, W.in_market(), '#12a150', s)
 	_marker(BOSS_SPOT, '👑', 'รังบอส', bl, bon, W.dun == null and W.zone == 2, '#d6204a', s)
 	var ab: bool = sel != null and sel[0] == 'zone' and sel[1] == Data.ABYSS
+	for o in [[HILL_SPOT, '⛰️', 'เขาตังกวน', Data.TANGKUAN, '#2f9a4a'], [BEACH_SPOT, '🧜', 'นางเงือก', Data.MERMAID, '#2a86b8']]:
+		_marker(o[0], o[1], o[2], G.plv() < Data.ZONES[o[3]].need, sel != null and sel[0] == 'zone' and sel[1] == o[3], W.dun == null and W.zone == o[3], o[4], s)
 	_marker(ABYSS_SPOT, '🌀', 'อเวจี', G.plv() < Data.ZONES[Data.ABYSS].need, ab, W.dun == null and W.zone == Data.ABYSS, '#7b4ae0', s)
 	# buildings you can enter
 	for i in Data.DUN.size():

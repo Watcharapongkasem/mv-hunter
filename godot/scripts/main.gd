@@ -1,7 +1,7 @@
 extends Node2D
 ## Builds the scene: map, glow layers, Y-sorted actors, lighting, camera and the UI.
 
-const ZONE_TINT := [Color(0.9, 0.91, 0.96), Color(0.86, 0.84, 0.94), Color(0.95, 0.9, 0.96), Color(0.86, 0.86, 1.0), Color(1.0, 0.96, 0.9), Color(0.78, 0.74, 0.96)]
+const ZONE_TINT := [Color(0.9, 0.91, 0.96), Color(0.86, 0.84, 0.94), Color(0.95, 0.9, 0.96), Color(0.86, 0.86, 1.0), Color(1.0, 0.96, 0.9), Color(0.78, 0.74, 0.96), Color(0.92, 0.98, 0.9), Color(1.0, 0.96, 0.88)]
 
 var world_map: WorldMap
 var windows: Node2D
@@ -124,8 +124,11 @@ func _zone_boss_test() -> void:
 	ui._start(true)
 	for h in G.S.heroes.values():
 		h.lv = 45
-	for z in [1, Data.ABYSS]:
+	for z in [1, Data.ABYSS, Data.TANGKUAN, Data.MERMAID]:
 		W.travel(z)
+		if DisplayServer.get_name() != 'headless': # a picture of the zone, to look at
+			await get_tree().create_timer(.6).timeout
+			get_viewport().get_texture().get_image().save_png('user://zone_%d.png' % z)
 		W.zb_t[z] = 0.0
 		for i in 30:
 			W.update(.1)

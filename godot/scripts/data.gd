@@ -62,13 +62,22 @@ const ZONES := [
 	# after Lv 40: the plaza again, but the monsters grow with the party level and hit much harder (hp x3, attack x3)
 	{n='ลานอเวจี', lv='Lv 40+ · มอนโตตามเลเวล', rect=[150,100,450,320], start=[310,210], types=['knight','imp','golem','ghost','eye','spider'], min=40, max=99, count=30, need=40,
 		mul=[3.0, 3.0], elite=.15, ab=true},
+	# outside the school (the school map has a gate for each): the hill over the lake and the beach with the mermaid statue
+	{n='เขาตังกวน', lv='Lv 12–18 · นอกโรงเรียน', rect=[40,175,640,360], start=[330,260], types=['monkey','bat','snake','spider','dog','bird'], min=12, max=18, count=26, need=10,
+		mul=[2.0, 1.5], out=true},
+	{n='หาดนางเงือก (สมิหลา)', lv='Lv 19–27 · นอกโรงเรียน', rect=[40,175,640,360], start=[300,205], types=['crab','slime','toad','ghost','eye','shroom'], min=19, max=27, count=26, need=18,
+		mul=[2.2, 1.7], out=true},
 ]
 const ABYSS := 5 # index in ZONES
+const TANGKUAN := 6
+const MERMAID := 7
 ## a boss that walks the grounds of a zone (ZONES index -> spec); a new one comes 90 s after it falls.
 ## type = which monster it is drawn as, hp/atk are set outright, minion = the pair it calls every 16 s
 const ZBOSS := {
 	1: {n='จอมเกราะหินแห่งลานตึก', type='lizard', lv=12, hp=9000, atk=70.0, minion='crab', mlv=8},
 	5: {n='จอมพลอเวจี', type='knight', lv=45, hp=140000, atk=1500.0, minion='imp', mlv=44},
+	6: {n='พญาลิงเขาตังกวน', type='monkey', lv=16, hp=30000, atk=300.0, minion='bat', mlv=14},
+	7: {n='นางเงือกพิโรธ', type='ghost', lv=25, hp=70000, atk=520.0, minion='slime', mlv=24},
 }
 
 # ---------- painted scenes: a zone with its own picture instead of the drawn school map ----------
@@ -116,7 +125,23 @@ const SCENE_M := {
 		[[0,340],[70,340],[80,410],[190,450],[190,560],[110,600],[0,615]], # crates and the bush on the left
 		[[1160,420],[1280,380],[1344,370],[1344,600],[1250,590],[1170,520]], # fountain, sign and bench on the right
 	]}
-const SCENES := {0: SCENE_A, 1: SCENE_D, 2: SCENE_B, 4: SCENE_M, 5: SCENE_D}
+## outside the school: no painting yet, so "style" has ProcScene draw them (a jpg at img takes over when one is added)
+const SCENE_HILL := {
+	img = 'res://art/scene/zone_tangkuan.jpg', style = 'hill', scale = 0.5, px = Vector2(1344, 756),
+	block = [
+		[0, 0, 1344, 340], [0, 0, 24, 756], [1320, 0, 24, 756], [0, 730, 1344, 26], # the hill and the tree row behind it, the edges
+		[104, 476, 32, 28], [1204, 476, 32, 28], [292, 656, 32, 28], [1064, 666, 32, 28], [44, 636, 32, 28], [1274, 636, 32, 28], # trees
+		[418, 396, 44, 28], [878, 376, 44, 28], [478, 616, 44, 28], [838, 636, 44, 28], # rocks
+	]}
+const SCENE_BEACH := {
+	img = 'res://art/scene/zone_beach.jpg', style = 'beach', scale = 0.5, px = Vector2(1344, 756),
+	block = [
+		[0, 0, 1344, 330], [820, 280, 260, 80], [0, 0, 24, 756], [1320, 0, 24, 756], [0, 730, 1344, 26], # sea, the mermaid's rocks, the edges
+		[232, 508, 16, 14], [492, 588, 16, 14], [1112, 548, 16, 14], # umbrella poles
+		[66, 392, 28, 16], [1226, 422, 28, 16], [686, 682, 28, 16], [1286, 672, 28, 16], [46, 682, 28, 16], # palms
+		[660, 464, 140, 36], # the boat
+	]}
+const SCENES := {0: SCENE_A, 1: SCENE_D, 2: SCENE_B, 4: SCENE_M, 5: SCENE_D, 6: SCENE_HILL, 7: SCENE_BEACH}
 
 ## the floors inside the buildings, by theme (Data.DUN[i].theme): one picture each. All coordinates are picture
 ## pixels: "floor" = where you can walk, start / stairs / boss = where the party enters, the way up and the warden.

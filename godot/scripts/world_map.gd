@@ -58,6 +58,10 @@ func _draw_scene() -> void:
 	var tex: Texture2D = _scene_tex[scene.img]
 	if tex != null:
 		draw_texture_rect(tex, Rect2(Vector2.ZERO, size), false)
+	elif scene.has('style'): # no painting yet: drawn from shapes
+		p.begin(self)
+		ProcScene.draw(p, scene.style)
+		p.end()
 	if '--grid' in OS.get_cmdline_user_args(): # debug: tint everything nobody can walk on
 		for j in W.nav.GH:
 			for i in W.nav.GW:
