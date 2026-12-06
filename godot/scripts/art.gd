@@ -1137,7 +1137,9 @@ const SPRITES := {
 	knight = {h = 44.0, lift = 0.0, dx = 0.0, head = [2, -39]},
 	imp = {h = 36.0, lift = 0.0, dx = -1.5, head = [4.5, -29]},
 	boss = {h = 40.0, lift = 0.0, dx = 0.0, head = [4, -37]},
-	kingmonkey = {h = 40.0, lift = 0.0, dx = 0.0, head = [6, -38]}, # the monkey king of Khao Tang Kuan, cut from his character sheet
+	# the zone bosses of Khao Tang Kuan and the mermaid beach, cut from their character sheets
+	kingmonkey = {h = 40.0, lift = 0.0, dx = 0.0, head = [6, -38]},
+	nangngueak = {h = 44.0, lift = 4.0, dx = 0.0, head = [0, -42]},
 }
 ## monsters that hit with an arm: its shoulder (share of the picture, printed by make_sprites.gd)
 ## and the angle it is raised to, then swung down to; big = how much it swells so it can be seen
@@ -1169,7 +1171,7 @@ static func _sprite_body(p: Painter, m: Dictionary, tex: Texture2D, g: int) -> v
 	match m.type:
 		'slime':
 			p.scale(1 + s, 1 - s)
-		'ghost', 'bird', 'bat', 'eye': # floating
+		'ghost', 'bird', 'bat', 'eye', 'nangngueak': # floating
 			p.translate(0, sin(m.ph * .35) * 3)
 			p.rotate(sin(m.ph * .35 + 1) * .05)
 		_:
@@ -1236,7 +1238,7 @@ static func _attack_pose(p: Painter, type: String, a: float) -> void:
 		return
 	match type:
 		# flyers may leave their height; everything else keeps its feet on the ground
-		'ghost': # draw back, then swoop
+		'ghost', 'nangngueak': # draw back, then swoop
 			_turn(p, 20, hit * 13 - back * 5, hit * 3, hit * .25 - back * .18)
 		'bird': # dive beak first
 			_turn(p, 26, hit * 15 - back * 6, hit * 9 - back * 4, hit * .4 - back * .2)
@@ -1372,7 +1374,7 @@ static func _die_pose(p: Painter, type: String, q: float, fly: bool) -> void:
 		'slime': # melts into a puddle
 			var melt = 1 - pow(1 - q, 3)
 			p.scale(1 + melt * .9, 1 - melt * .85)
-		'ghost': # drawn up and away
+		'ghost', 'nangngueak': # drawn up and away
 			p.translate(sin(q * 18) * 3 * (1 - q), -q * 30)
 			p.scale(1 - q * .75, 1 + q * .6)
 		'golem', 'knight': # shudders, then falls to bits
