@@ -13,7 +13,7 @@ func setup(k: String, data := {}) -> void:
 	m = data
 	if kind == 'mon':
 		fly = Data.MT[m.type].fly == 1
-		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_sync()
 
 func _src() -> Dictionary:

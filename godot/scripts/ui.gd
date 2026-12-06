@@ -956,6 +956,8 @@ class GearIcon extends Control:
 	var animate = false
 	var p = Painter.new()
 	var zoom = 1.0
+	func _init() -> void:
+		texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	func _process(_dt: float) -> void:
 		if animate:
 			queue_redraw()
@@ -1018,6 +1020,8 @@ func grid(list: Array) -> GridContainer:
 ## the hero as dressed now, in the middle of the equipment panel
 class HeroPreview extends Control:
 	var p = Painter.new()
+	func _init() -> void:
+		texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	func _process(_dt: float) -> void:
 		if is_visible_in_tree():
 			queue_redraw()
@@ -1029,15 +1033,22 @@ class HeroPreview extends Control:
 		p.scale(z, z)
 		p.oval(0, 0, 15, 5, '#0007')
 		p.ellipse_line(0, 0, 17, 6, Data.TIER_COL[G.tier()], 1.2)
-		Art.body(p, G.C.eq.a, t, false, false, G.C.eq.h, G.C.eq.g, G.C.eq.f)
 		var job: String = G.C.job
-		p.translate(7, -15)
+		var full: String = Art._full_key(G.C.eq.a)
+		var gripping: bool = full != '' and Art._can_grip(G.C.eq.w, job)
+		Art.body(p, G.C.eq.a, t, false, false, G.C.eq.h, G.C.eq.g, G.C.eq.f, job, gripping)
+		var held: Vector2 = Art._full_hand(full) if full != '' else Vector2(7, -15)
+		p.save()
+		p.translate(held.x, held.y)
 		if job == 'bow':
-			p.translate(5, 1); p.rotate(-.2)
+			if full == '':
+				p.translate(5, 1)
+			p.rotate(-.2)
 		else:
-			p.rotate(-1.25 if job == 'mage' else -.75)
-		Art.weapon(p, G.C.eq.w, t, job)
-		Art.hand(p, G.C.eq.g)
+			p.rotate(-1.25 if job == 'mage' else (Art.FULL[full].rest if gripping else -.75))
+		Art._held_weapon(p, G.C.eq.w, t, job, G.C.eq.g, full, gripping)
+		p.restore()
+		Art._full_fist(p, full, gripping, G.C.eq.g)
 		p.end()
 
 ## one equipment slot: the worn item, or a faded picture of what goes there

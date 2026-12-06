@@ -20,9 +20,13 @@ static func wcols(it: Dictionary) -> Array:
 	return ['#' + Color(m[1]).lerp(rc, k).to_html(false), '#' + Color(m[2]).lerp(rc, k * .5).to_html(false), m[3]]
 
 ## any class weapon, drawn along +x from the hand at the origin
-static func weapon(p: Painter, it: Dictionary, t: float, job := '') -> void:
+static func weapon(p: Painter, it: Dictionary, t: float, job := '', held := false, reach := 0.0) -> void:
 	if job == '':
 		job = G.S.get('job', 'sword')
+	var tex = _weapon_pic(it, job)
+	if tex != null:
+		_painted_weapon(p, it, t, job, tex, held, reach)
+		return
 	match job:
 		'axe': axe(p, it, t)
 		'bow': bow(p, it, t)
@@ -247,7 +251,8 @@ static func staff(p: Painter, it: Dictionary, t: float) -> void:
 	_wfx_front(p, L, pt, t)
 
 # ---------- swordsman body; origin at the feet ----------
-static func body(p: Painter, a, t: float, moving: bool, flash: bool, helm = null, gloves = null, boots = null) -> void:
+static func body(p: Painter, a, t: float, moving: bool, flash: bool, helm = null, gloves = null, boots = null, job := '', gripping := false) -> void:
+	var full := _full_key(a) if job != '' else '' # only the hero is drawn from a picture
 	var r: int = a.r if a else 0
 	var v: int = int(a.id) % 3 if a else 0
 	var cl: Array = Data.CLOTH[r][v] if a else ['#cbd5e1', '#64748b', '#475569', '#161017']
@@ -269,16 +274,52 @@ static func body(p: Painter, a, t: float, moving: bool, flash: bool, helm = null
 		p.glow(0, -17, 24 + pt * 4 + sin(t * 6) * 2, c, .18 + pt * .08)
 	if pt == 4:
 		p.grad_rect(-15, -62, 30, 62, '#ffc21a00', '#ffc21a66')
-	if r == 3:
-		var w = sin(t * 4) * 3
-		for s in [-1, 1]:
-			for i in 4:
-				p.tri([[s * 3, -18 + i], [s * (25 - i * 3), -34 + i * 8 + w], [s * (15 - i * 2), -20 + i * 5]], cape + 'bb')
-	else:
-		if v == 2 and r:
-			p.tri([[-7, -22], [-17 - sway, -1], [-8, -3], [1, -1], [-1, -12]], cape)
+	var draw_cape = func():
+		if r == 3:
+			var w = sin(t * 4) * 3
+			for s in [-1, 1]:
+				for i in 4:
+					p.tri([[s * 3, -18 + i], [s * (25 - i * 3), -34 + i * 8 + w], [s * (15 - i * 2), -20 + i * 5]], cape + 'bb')
 		else:
-			p.tri([[-6, -22], [-14 - r * 2 - sway, -3], [-3, -7]], cape)
+			if v == 2 and r:
+				p.tri([[-7, -22], [-17 - sway, -1], [-8, -3], [1, -1], [-1, -12]], cape)
+			else:
+				p.tri([[-6, -22], [-14 - r * 2 - sway, -3], [-3, -7]], cape)
+	if full != '':
+		var wings: Texture2D = _hpic('wings_%d' % v) if r == 3 else null
+		if wings != null: # a slow flap
+			var wide: float = 46 * (1 + sin(t * 4) * .07)
+			p.sprite(wings, Rect2(-1 - wide / 2, -39, wide, 46.0 * wings.get_height() / wings.get_width()))
+		elif r == 3:
+			p.replay(Painter.outline(p.record(draw_cape), 1.2))
+		_full_body(p, full, t, moving, gripping, helm, gloves, boots)
+	else:
+		draw_cape.call()
+		_code_figure(p, a, t, moving, flash, helm, gloves, boots)
+	if r == 3:
+		var halo: float = -57.0 if full != '' else (-45.0 if helm == null else -52.0) # clear of the helmet, plume or crown
+		p.ellipse_line(0, halo + sin(t * 3), 7, 2.4, trim, 1.5)
+		p.glow(0, halo, 10, trim, .5)
+	if pt >= 2:
+		var a0 = p.alpha
+		for i in pt * 2:
+			var q = fm(t * (.6 + hsh(i) * .5) + hsh(i + 7))
+			p.alpha = a0 * (1 - q)
+			p.star((hsh(i + 2) - .5) * 30, -2 - q * 38, 1 + pt * .35, c if i % 3 else '#fff')
+		p.alpha = a0
+	elif pt:
+		var q = fm(t * .8)
+		p.star(-5 + q * 10, -20 + q * 12, sin(q * 3.14) * 2.5, '#fff')
+
+## the figure drawn by code (the market people, and the hero if the pictures are missing)
+static func _code_figure(p: Painter, a, t: float, moving: bool, flash: bool, helm, gloves, boots) -> void:
+	var r: int = a.r if a else 0
+	var v: int = int(a.id) % 3 if a else 0
+	var cl: Array = Data.CLOTH[r][v] if a else ['#cbd5e1', '#64748b', '#475569', '#161017']
+	var bodyc: String = cl[0]; var trim: String = cl[1]; var cape: String = cl[2]; var hair: String = cl[3]
+	var leg = sin(t * 13) * 4 if moving else 0.0
+	var sway = sin(t * 6) * 2
+	var W_ = func(x): return '#ffffff' if flash else x
 	var boot: String = trim if r >= 2 else '#0b1024'
 	for s in [-1, 1]:
 		var x: float = s * 4 - s * leg
@@ -356,20 +397,6 @@ static func body(p: Painter, a, t: float, moving: bool, flash: bool, helm = null
 	var eye = '#0bd6ff' if r == 3 else '#222'
 	p.oval(2, -27.5, 1.2, 1.7, eye); p.oval(6, -27.5, 1.2, 1.7, eye)
 	p.oval(2.4, -28.2, .45, .45, '#fff'); p.oval(6.4, -28.2, .45, .45, '#fff')
-	if r == 3:
-		var halo: float = -45.0 if helm == null else -52.0 # clear of the helmet
-		p.ellipse_line(0, halo + sin(t * 3), 7, 2.4, trim, 1.5)
-		p.glow(0, halo, 10, trim, .5)
-	if pt >= 2:
-		var a0 = p.alpha
-		for i in pt * 2:
-			var q = fm(t * (.6 + hsh(i) * .5) + hsh(i + 7))
-			p.alpha = a0 * (1 - q)
-			p.star((hsh(i + 2) - .5) * 30, -2 - q * 38, 1 + pt * .35, c if i % 3 else '#fff')
-		p.alpha = a0
-	elif pt:
-		var q = fm(t * .8)
-		p.star(-5 + q * 10, -20 + q * 12, sin(q * 3.14) * 2.5, '#fff')
 
 ## helmet on the hero's head (centre 0,-28), same colours and shape as its bag picture
 static func _helmet(p: Painter, it: Dictionary, b: String) -> void:
@@ -434,20 +461,30 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 	p.translate(0, -bob)
 	p.scale(cos(H.spin * 32) if H.spin > 0 else H.face, 1)
 	var hfi = int(fposmod(T, TAU) / TAU * HERO_FRAMES)
-	p.replay(_hero_body(p, S.eq, H.moving, hfi))
 	var sw: float = 1 - H.swing / .22 if H.swing > 0 else 0.0
-	var ang = -2 + sw * 3.2 if H.swing > 0 else -.75
-	p.translate(7, -15)
+	var full := _full_key(S.eq.a)
+	var gripping: bool = full != '' and H.swing <= 0 and _can_grip(w, job)
+	if full != '':
+		p.translate(sin(sw * PI) * 1.8, 0) # lean into the blow
+		body(p, S.eq.a, T, H.moving, false, S.eq.h, S.eq.g, S.eq.f, job, gripping)
+	else:
+		p.replay(_hero_body(p, S.eq, H.moving, hfi))
+	var ang: float = -2 + sw * 3.2 if H.swing > 0 else (FULL[full].rest if gripping else -.75)
+	var held := _full_hand(full) if full != '' else Vector2(7, -15)
+	p.save()
+	p.translate(held.x, held.y)
 	if job == 'bow' or job == 'mage':
 		# ranged: no swing arc; the bow kicks back, the staff thrusts forward
 		var kick = sin(sw * PI) if H.swing > 0 else 0.0
 		if job == 'bow':
-			p.translate(5 - 2.5 * kick, 1)
+			p.translate((0.0 if full != '' else 5.0) - 2.5 * kick, 0.0 if full != '' else 1.0)
 			p.rotate(-.08 if H.swing > 0 else -.2)
 		else:
 			p.translate(3 * kick, -2 * kick)
 			p.rotate(-1.25 + kick * .6)
-		_held_weapon(p, w, T, job, S.eq.g)
+		_held_weapon(p, w, T, job, S.eq.g, full, gripping)
+		p.restore()
+		_full_fist(p, full, gripping, S.eq.g)
 		p.restore()
 		if named:
 			_hero_label(p, S, w, pt, job)
@@ -462,16 +499,22 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 			p.arc(0, 0, R + 8, -1.8, ang, '#ff6a1f' if pt == 4 else '#ff5ad0', 3)
 		p.alpha = a0
 	p.rotate(ang)
-	_held_weapon(p, w, T, job, S.eq.g)
+	_held_weapon(p, w, T, job, S.eq.g, full, gripping)
+	p.restore()
+	_full_fist(p, full, gripping, S.eq.g)
 	p.restore()
 	if named:
 		_hero_label(p, S, w, pt, job)
 
-## the weapon and the hand holding it, outlined like the body (rebuilt every frame: only the hero)
-static func _held_weapon(p: Painter, w: Dictionary, T: float, job: String, gloves = null) -> void:
-	p.replay(Painter.outline(p.record(func():
-		weapon(p, w, T, job)
-		hand(p, gloves)), 1.0))
+## the weapon and the hand holding it, outlined like the body (rebuilt every frame: only the hero).
+## A picture hero already has its fist: _full_fist lays it over the grip afterwards.
+static func _held_weapon(p: Painter, w: Dictionary, T: float, job: String, gloves = null, full := '', gripping := false) -> void:
+	if _weapon_pic(w, job) != null:
+		weapon(p, w, T, job, true, FULL[full].reach if gripping else 0.0) # a picture cannot be recorded for outlining
+	else:
+		p.replay(Painter.outline(p.record(func(): weapon(p, w, T, job)), 1.0))
+	if full == '':
+		p.replay(Painter.outline(p.record(func(): hand(p, gloves)), 1.0))
 
 ## the hand on the weapon, bare or gloved
 static func hand(p: Painter, gloves) -> void:
@@ -479,7 +522,6 @@ static func hand(p: Painter, gloves) -> void:
 		p.oval(0, 0, 3, 3, '#f1c29a')
 	else:
 		_glove(p, gloves, 0, 0, wcols(gloves)[0])
-
 static func _hero_label(p: Painter, S: Dictionary, w: Dictionary, pt: int, job: String) -> void:
 	var tr := int(S.get('tier', 0))
 	var n = 'Lv%d %s' % [S.lv, Data.JTITLE[job][tr]] + (' ✦+%d' % w.plus if w.plus >= 4 else '')
@@ -523,9 +565,126 @@ static func npc(p: Painter, k: String, T: float) -> void:
 	p.restore()
 	p.text('%s %s' % [d.ic, d.n], 0, 8, 5, '#ffe9a3', '#10173a', 1.5)
 
+# ---------- the painted hero (art/hero, made by tools/make_hero.gd) ----------
+## An outfit with a full-body picture shows the whole hero from it, in layers: helmet, gloves and
+## boots each swap their own layer. Any other outfit is drawn by code. Weapons and wings are separate.
+## where the hand holds each weapon picture (share of the picture, printed by make_hero.gd)
+const GRIP := {sword_0 = Vector2(0.220, 0.513), sword_1 = Vector2(0.224, 0.551), sword_2 = Vector2(0.228, 0.498)}
+## per outfit, from make_hero.gd: the point between the feet; the weapon fist round its painted handle
+## (hand, the handle's angle `rest`, where a guard starts `reach`)
+const FULL := {'3_2': {foot = Vector2(0.490, 0.992), hand = Vector2(0.857, 0.631), rest = -0.849, reach = 4.31, tall = 1.115}}
+## where each weapon picture's handle ends (share of its width): in the hand it is drawn short
+const HILT := {sword_0 = .258, sword_1 = .229, sword_2 = .277}
+const FULL_H := 44.0 # height of the pictured hero, bare-headed, in body units
+
+static func _hpic(name: String) -> Texture2D:
+	var path = 'res://art/hero/%s.png' % name
+	if not _tex_cache.has(path):
+		_tex_cache[path] = load(path) if ResourceLoader.exists(path) else null
+	return _tex_cache[path]
+
+## a picture h units tall with its middle at a point
+static func _put(p: Painter, tex: Texture2D, at: Vector2, h: float) -> void:
+	var w = h * tex.get_width() / tex.get_height()
+	p.sprite(tex, Rect2(at.x - w / 2, at.y - h / 2, w, h))
+
+## '3_2' for armour that has a full-body picture, else ''
+static func _full_key(a) -> String:
+	if a == null:
+		return ''
+	var key = '%d_%d' % [a.r, int(a.id) % 3]
+	return key if FULL.has(key) and _hpic('full_%s_body' % key) != null else ''
+
+static func _full_rect(key: String) -> Rect2:
+	var tex = _hpic('full_%s_body' % key)
+	var high: float = FULL_H * FULL[key].tall
+	var size = Vector2(high * tex.get_width() / tex.get_height(), high)
+	return Rect2(-size * FULL[key].foot, size)
+
+## the painted handle is only shown for a sword at rest; it cannot turn with a swing
+static func _can_grip(w: Dictionary, job: String) -> bool:
+	return job == 'sword' and _weapon_pic(w, job) != null
+
+static func _full_hand(key: String) -> Vector2:
+	var r = _full_rect(key)
+	return r.position + r.size * FULL[key].hand
+
+## the layer for a worn item: its own painting if there is one, else the base picture's
+static func _full_layer(key: String, part: String, it = null, none := '') -> Texture2D:
+	var name = 'full_%s_%s' % [key, part]
+	var own: Texture2D = null
+	if it != null:
+		own = _hpic('%s_%d' % [name, it.r])
+	elif none != '':
+		own = _hpic('%s_%s' % [name, none])
+	return own if own != null else _hpic(name)
+
+## the legs step in turn behind the body
+static func _full_body(p: Painter, key: String, t: float, moving: bool, gripping: bool, helm, gloves, boots) -> void:
+	var r = _full_rect(key)
+	var step = sin(t * 13) if moving else 0.0
+	var lift = cos(t * 13) if moving else 0.0
+	for side in [['legl', 1.0], ['legr', -1.0]]:
+		var move = Vector2(step * 1.6 * side[1], -maxf(0, lift * side[1]) * 2.0)
+		p.sprite(_full_layer(key, side[0], boots), Rect2(r.position + move, r.size))
+	p.sprite(_hpic('full_%s_body' % key), r)
+	p.sprite(_full_layer(key, 'hands' if gripping else 'swinghands', gloves, 'none'), r)
+	p.sprite(_full_layer(key, 'head', helm), r)
+
+static func _full_fist(p: Painter, key: String, gripping := false, gloves = null) -> void:
+	if key != '':
+		p.sprite(_full_layer(key, 'fist' if gripping else 'swingfist', gloves, 'none'), _full_rect(key))
+static func _weapon_pic(it: Dictionary, job: String) -> Texture2D:
+	var id = '%s_%d' % [job, int(it.id) % 3]
+	return _hpic('%s_m%d' % [id, Data.mat(it.lv)]) if GRIP.has(id) else null
+
+## along +x from the hand, as long as the code-drawn one
+static func _painted_weapon(p: Painter, it: Dictionary, t: float, job: String, tex: Texture2D, held := false, reach := 0.0) -> void:
+	var r: int = it.r
+	var pt = Data.tier(it.plus)
+	var grip: Vector2 = GRIP['%s_%d' % [job, int(it.id) % 3]]
+	var ln: float = [22, 26, 30, 33][r] + Data.mat(it.lv) * .9
+	var w: float = (ln + 4) / (1 - grip.x)
+	var h: float = w * tex.get_height() / tex.get_width()
+	_wfx_back(p, ln, pt, t)
+	var tint = Color.WHITE.lerp(Color(Data.RAR[r].c), [0.0, .15, .25, .35][r])
+	var id = '%s_%d' % [job, int(it.id) % 3]
+	if held and HILT.has(id):
+		# the painted handle is long and would stick out across the body: squeeze it into the fist,
+		# pommel just below and guard just above, and let the blade run on from there
+		var cut: float = HILT[id]
+		var size = tex.get_size()
+		var from: float = reach if reach > 0 else 2.7 # where the guard and blade start
+		var per: float = (ln + 4 - from) / ((1 - cut) * size.x) # body units per picture pixel
+		var high: float = size.y * per
+		if reach <= 0: # otherwise the fist is already painted round a handle of its own
+			p.sprite(tex, Rect2(-4.2, -grip.y * high, from + 4.2, high), tint, Rect2(0, 0, size.x * cut, size.y))
+		p.sprite(tex, Rect2(from, -grip.y * high, ln + 4 - from, high), tint, Rect2(size.x * cut, 0, size.x * (1 - cut), size.y))
+	else:
+		p.sprite(tex, Rect2(-grip.x * w, -grip.y * h, w, h), tint)
+	_wfx_front(p, ln, pt, t)
+
+## the bag picture of a worn piece, if it has been painted (weapons go through weapon())
+static func _item_pic(it: Dictionary) -> Texture2D:
+	match it.s:
+		'a': return _hpic('outfit_%d_%d' % [it.r, int(it.id) % 3])
+		'h': return _hpic('helm_%d' % it.r)
+		'g': return _hpic('glove_%d' % it.r)
+		'f': return _hpic('boot_%d' % it.r)
+		'b': return _hpic('belt_%d' % it.r)
+		'n': return _hpic('necklace_%d' % it.r)
+		'r': return _hpic('ring_%d' % it.r)
+	return null
+
 # ---------- gear pictures for the bag / forge ----------
 static func gear(p: Painter, it: Dictionary, t: float) -> void:
 	var pt = Data.tier(it.plus)
+	var pic = _item_pic(it)
+	if pic != null:
+		if pt >= 2:
+			p.glow(0, 0, 22 + sin(t * 6) * 2, Data.AURA[pt], .6)
+		_put(p, pic, Vector2.ZERO, minf(30, 30.0 * pic.get_height() / pic.get_width()))
+		return
 	if it.s == 'w':
 		var job: String = G.S.get('job', 'sword')
 		p.save()
@@ -941,8 +1100,7 @@ static func _sprite_body(p: Painter, m: Dictionary, tex: Texture2D, g: int) -> v
 	var tint = Color.WHITE if m.flash > 0 else Color(_gc('#ffffff', g))
 	var die: float = m.get('die', -1.0)
 	var r = Rect2(d.dx - w / 2, -h - d.lift, w, h)
-	if die >= 0 and m.type == 'golem':
-		_break_apart(p, tex, r, tint, die)
+	if die >= 0 and _die_sprite(p, m, tex, r, tint, die):
 		p.restore()
 		return
 	if m.lunge > 0 and die < 0 and ARMS.has(m.type):
@@ -980,7 +1138,7 @@ static func _swing_arm(p: Painter, m: Dictionary, r: Rect2, tint: Color) -> void
 # ---------- attacking and dying ----------
 ## Units are the monster's own, +x is the way it faces. a and q run from 0 to 1.
 const ATK_T := .45 # seconds one attack is shown (world.gd sets m.lunge to this)
-const DIE_T := .7
+const DIE_T := .9
 const BOSS_DIE_T := 1.4
 
 ## wind up, strike, come back: -1..0 while pulling back, then 0..1..0 for the hit
@@ -1126,26 +1284,150 @@ static func _quake(p: Painter, x: float, q: float, ring: String, dust: String) -
 	for i in 5:
 		p.oval(x - 10 + i * 5 + (i - 2) * q * 8, -2 - sin(q * PI) * (4 + i % 3 * 4), 2.2, 2.2, dust)
 
-## how the body itself goes down; the last part fades out (actor.gd)
+## how the whole body moves as it goes down; the last part fades out (actor.gd).
+## Deaths that cut the picture up are in _die_sprite.
 static func _die_pose(p: Painter, type: String, q: float, fly: bool) -> void:
+	var e = smoothstep(0, .6, q)
+	var shake = sin(q * 70) * maxf(0, .3 - q) * 6
 	match type:
 		'slime': # melts into a puddle
-			var e = 1 - pow(1 - q, 3)
-			p.scale(1 + e * .9, 1 - e * .85)
+			var melt = 1 - pow(1 - q, 3)
+			p.scale(1 + melt * .9, 1 - melt * .85)
 		'ghost': # drawn up and away
 			p.translate(sin(q * 18) * 3 * (1 - q), -q * 30)
 			p.scale(1 - q * .75, 1 + q * .6)
-		'golem': # shudders; _break_apart does the rest
-			p.translate(sin(q * 70) * 2 * maxf(0, .25 - q) * 4, 0)
-		_: # knocked over backwards; flyers drop first
-			var e = minf(q / .55, 1)
-			p.translate(-e * 5 - 13, -sin(e * PI) * 8 + (e * e * 16 if fly else 0.0))
-			p.rotate(-e * e * 1.5)
+		'golem', 'knight': # shudders, then falls to bits
+			p.translate(shake, 0)
+		'crab': # its legs give out and it sinks flat
+			p.translate(shake, 0)
+			p.scale(1 + e * .18, 1 - e * .38)
+		'dog': # cowers, then turns tail and runs
+			var cower = sin(minf(q / .3, 1) * PI)
+			var run = maxf(0, (q - .3) / .7)
+			p.translate(-run * 46, -absf(sin(run * PI * 4)) * 5)
+			p.scale((1.0 if q < .3 else -1.0) * (1 + cower * .1), 1 - cower * .25)
+		'monkey': # sent flying head over heels, lands in a heap
+			var t = minf(q / .55, 1)
+			_turn(p, 14, -t * 18, -sin(t * PI) * 22, -t * TAU)
+			if t >= 1:
+				p.scale(1.15, .72)
+		'bird': # spins out of the air
+			var t = minf(q / .65, 1)
+			_turn(p, 28, sin(t * 9) * 7 * (1 - t), t * t * 26, t * TAU * 2)
+			_grow(p, 28, 1 - t * .25)
+		'spider': # flips over and curls up tight
+			var t = minf(q / .5, 1)
+			_turn(p, 12, shake, -sin(t * PI) * 12, t * PI)
+			_grow(p, 12, 1 - smoothstep(.4, .75, q) * .35)
+		'toad': # swells until it bursts
+			var puff = smoothstep(0, .45, q)
+			p.translate(shake * .5, 0)
+			p.scale(1 + puff * .45, 1 + puff * .5)
+		'shroom': # wilts and droops
+			p.rotate(e * .3)
+			p.scale(1 + e * .1, 1 - e * .5)
+		'eye': # drops, then the lid shuts
+			p.translate(shake, e * 8)
+			p.translate(0, -27)
+			p.scale((1 + e * .3) * (1 - smoothstep(.55, .85, q)), 1 - smoothstep(.1, .55, q) * .93)
+			p.translate(0, 27)
+		'imp', 'boss':
+			p.translate(shake * (1.0 if type == 'imp' else 2.0), 0)
+		'snake', 'lizard', 'bat':
+			pass
+		_: # drawn by code: knocked over backwards
+			var t = minf(q / .55, 1)
+			p.translate(-t * 5 - 13, -sin(t * PI) * 8 + (t * t * 16 if fly else 0.0))
+			p.rotate(-t * t * 1.5)
 			p.translate(13, 0) # it tips over its hind end, so it stays above the ground
+
+## deaths that need the picture in pieces or in another colour; false = draw it as usual
+static func _die_sprite(p: Painter, m: Dictionary, tex: Texture2D, r: Rect2, tint: Color, q: float) -> bool:
+	match m.type:
+		'golem':
+			_break_apart(p, tex, r, tint, q)
+		'knight': # the empty armour clatters down into a heap
+			var size = tex.get_size()
+			for i in range(3, -1, -1):
+				var t = clampf((q - .12 - (3 - i) * .05) / .35, 0, 1)
+				var h = r.size.y / 4
+				var y = r.position.y + h * i + h / 2
+				var land = -h * .4 - (3 - i) * 2.5
+				p.save()
+				p.translate(r.get_center().x + [9, -8, 6, -2][i] * t, lerpf(y, land, t * t))
+				p.rotate([1.2, -.7, .35, -.1][i] * t)
+				p.sprite(tex, Rect2(-r.size.x / 2, -h / 2, r.size.x, h), tint, Rect2(0, size.y / 4 * i, size.x, size.y / 4))
+				p.restore()
+		'snake': # writhes, then the head drops and it goes limp
+			var n = 16
+			var size = tex.get_size()
+			var w = r.size.x / n
+			for i in n:
+				var u = (i + .5) / n # 0 = tail, 1 = head
+				var fall = smoothstep(0, .3, q - (1 - u) * .3)
+				var h = r.size.y * (1 - fall * .58)
+				var wave = absf(sin(u * 9 - q * 24)) * 5 * maxf(0, 1 - q * 1.7)
+				var x = r.position.x + w * i * (1 + fall * .25) - r.size.x * fall * .12 # stretches out as it lies down
+				p.sprite(tex, Rect2(x, r.end.y - h - wave, w * (1 + fall * .25), h), tint, Rect2(size.x / n * i, 0, size.x / n, size.y))
+		'lizard': # drops its tail, which keeps wriggling, and slumps
+			var size = tex.get_size()
+			var cut = .36
+			var e = smoothstep(0, .5, q)
+			var at = r.position.x + r.size.x * cut
+			p.save()
+			p.translate(at - e * 10, r.end.y)
+			p.rotate(sin(q * 40) * .3 * (1 - q))
+			p.sprite(tex, Rect2(-r.size.x * cut, -r.size.y, r.size.x * cut, r.size.y), tint, Rect2(0, 0, size.x * cut, size.y))
+			p.restore()
+			var h = r.size.y * (1 - e * .45)
+			p.sprite(tex, Rect2(at + e * 3, r.end.y - h, r.size.x * (1 - cut), h), tint, Rect2(size.x * cut, 0, size.x * (1 - cut), size.y))
+		'crab': # the big pincer drops off
+			var arm: Dictionary = ARMS.crab
+			var e = smoothstep(.1, .55, q)
+			var at: Vector2 = r.position + r.size * arm.at
+			p.sprite(_sprite(m.type, m.v, '_body'), r, tint)
+			p.save()
+			p.translate(at.x + e * 11, at.y + e * e * 7 - sin(e * PI) * 12)
+			p.rotate(e * 1.25)
+			p.translate(-at.x, -at.y)
+			p.sprite(_sprite(m.type, m.v, '_arm'), r, tint)
+			p.restore()
+		'bat': # bursts into little bats that scatter
+			if q < .18:
+				p.sprite(tex, r, tint)
+			else:
+				var t = (q - .18) / .82
+				var size = r.size * (.42 - t * .15)
+				for i in 5:
+					var g = -PI / 2 + (i - 2) * .75
+					var at = r.get_center() + Vector2(cos(g), sin(g)) * t * 34 + Vector2(0, sin(t * 22 + i * 2) * 3)
+					p.sprite(tex, Rect2(at - size / 2, size), tint)
+		'toad': # gone once it has burst
+			if q < .45:
+				p.sprite(tex, r, tint)
+		'shroom': # turns brown as it wilts
+			p.sprite(tex, r, tint * Color.WHITE.lerp(Color('#8a6a4a'), smoothstep(0, .55, q)))
+		'imp': # burns away from the head down
+			var t = smoothstep(.1, .7, q)
+			var dark = tint * Color.WHITE.lerp(Color('#6a2018'), smoothstep(0, .35, q))
+			var size = tex.get_size()
+			var top = r.position.y + r.size.y * t
+			p.sprite(tex, Rect2(r.position.x, top, r.size.x, r.size.y * (1 - t)), dark, Rect2(0, size.y * t, size.x, size.y * (1 - t)))
+			for i in 7:
+				var x = r.position.x + r.size.x * (i + .5) / 7
+				var high = (5 + (i * 3) % 7 + sin(q * 40 + i) * 2) * (1 - q)
+				p.tri([[x - 3, top + 2], [x, top - high], [x + 3, top + 2]], '#ffd23f' if i % 2 else '#ff5a2a')
+		'boss': # swallowed by the ground
+			var t = smoothstep(.15, .85, q)
+			var size = tex.get_size()
+			p.sprite(tex, Rect2(r.position.x, r.position.y + r.size.y * t, r.size.x, r.size.y * (1 - t)), tint * Color.WHITE.lerp(Color('#7a3a9a'), t), Rect2(0, 0, size.x, size.y * (1 - t)))
+		_:
+			return false
+	return true
 
 static func _die_fx(p: Painter, type: String, q: float) -> void:
 	var a0 = p.alpha
-	p.alpha = a0 * (1 - q)
+	p.alpha = a0 * (1 - q * q)
 	match type:
 		'slime':
 			for i in 7:
@@ -1158,9 +1440,69 @@ static func _die_fx(p: Painter, type: String, q: float) -> void:
 				p.rotate(q * 5 + i)
 				p.rect(-3, -4, 6, 8, '#ffffff'); p.line([[-2, -1], [2, 2]], '#e0304a', 1)
 				p.restore()
-		'golem':
+		'golem', 'knight': # dust from the fall
 			for i in 6:
 				p.oval((i - 2.5) * (7 + q * 7), -3 - q * 6, 3 + q * 4, 2 + q * 3, '#c9a87899')
+			if type == 'knight': # the light inside it leaves
+				p.glow(0, -16 - q * 30, 9 * (1 - q) + 3, '#7ff5ff', .9)
+		'crab': # foam
+			for i in 9:
+				var up = fposmod(q * 1.6 + i * .23, 1.0)
+				p.ellipse_line(7 + (i % 5 - 2) * 4 + sin(up * 8 + i) * 2, -9 - up * 18, 1.2 + i % 3, 1.2 + i % 3, '#ffffff', .9)
+		'dog': # dust kicked up as it flees
+			if q > .3:
+				for i in 4:
+					p.oval(-(q - .3) * 40 + i * 8, -3 - i % 2 * 3, 3.5 + i, 2.5 + i * .6, '#c9a87899')
+		'monkey': # seeing stars
+			if q > .5:
+				for i in 3:
+					var g = q * 14 + i * TAU / 3
+					p.star(-18 + cos(g) * 11, -27 + sin(g) * 4, 3.2, '#ffe45c')
+		'bird': # feathers float down
+			for i in 8:
+				var g = i * TAU / 8
+				p.save()
+				p.translate(cos(g) * (6 + q * 24) + sin(q * 9 + i) * 3, -28 + sin(g) * (4 + q * 14) + q * q * 22)
+				p.rotate(g + q * 6)
+				p.oval(0, 0, 4, 1.5, '#8a7ac8' if i % 2 else '#d8d0f0')
+				p.restore()
+		'bat':
+			if q > .15:
+				for i in 7:
+					var g = i * TAU / 7
+					p.oval(cos(g) * (4 + q * 16), -26 + sin(g) * (3 + q * 12), 6 * (1 - q) + 1, 5 * (1 - q) + 1, '#4a2a6699')
+		'snake':
+			for i in 3:
+				p.oval(14 + i * 5, -2 - sin(minf(q * 2, 1) * PI) * (3 + i * 2), 2 - i * .3, 2 - i * .3, '#7ff5d0')
+		'lizard':
+			_quake(p, 6, minf(q * 1.3, 1), '#ffffff00', '#c9a878')
+		'spider': # a few threads
+			for i in 5:
+				var x = (i - 2) * 7.0
+				p.line([[x, -34 + q * 18 + i % 2 * 6], [x + sin(q * 8 + i) * 3, -22 + q * 18]], '#ffffffcc', .8)
+		'toad': # the burst
+			if q > .45:
+				var t = (q - .45) / .55
+				p.glow(0, -15, 14 + t * 20, '#9dff5a', .8)
+				for i in 12:
+					var g = i * TAU / 12
+					p.oval(cos(g) * (8 + t * 30), -15 + sin(g) * (6 + t * 20) + t * t * 14, 3.5 * (1 - t) + 1, 3.5 * (1 - t) + 1, '#9dff5a' if i % 2 else '#4a9a3a')
+		'shroom': # a last puff of spores
+			for i in 10:
+				p.oval((i - 4.5) * (3 + q * 5), -14 - q * 24 - i % 3 * 5, 1.8, 1.8, '#c8ff7a' if i % 2 else '#ff9ad0')
+		'eye':
+			if q > .55:
+				var t = (q - .55) / .45
+				p.star(0, -19, 3 + sin(t * PI) * 11, '#f0d0ff')
+		'imp': # ash and smoke
+			p.oval(0, -1, 4 + q * 9, 1.5 + q * 2, '#3a2a28')
+			for i in 5:
+				p.oval((i - 2) * 6 + sin(q * 9 + i) * 3, -12 - q * 26 - i % 3 * 4, 3 + q * 3, 3 + q * 3, '#4a3a4a88')
+		'boss':
+			p.ellipse_line(0, -1, 16 + q * 14, 5 + q * 4, '#c026d3', 2.5)
+			for i in 9:
+				var up = fposmod(q * 1.4 + i * .19, 1.0)
+				p.glow((i - 4) * 5 + sin(up * 7 + i) * 3, -2 - up * 38, 7 * (1 - up) + 2, '#c026d3', .8)
 		_:
 			p.oval(0, -14 - q * 26, 5 - q * 2, 6 - q * 2, '#e8f4ffcc') # its spirit leaves
 	p.alpha = a0

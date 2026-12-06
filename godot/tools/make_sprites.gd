@@ -5,6 +5,7 @@ extends SceneTree
 ##   godot --headless --path . --import
 ## Name each raw file after its monster id (slime.jpg, ghost.jpg ...).
 
+const Cut = preload('res://tools/cut.gd')
 const SIZE := 256
 const ALIAS := {'desk_golem': 'golem', 'mushroom': 'shroom'}
 const EXT := ['jpg', 'jpeg', 'png', 'webp']
@@ -33,7 +34,7 @@ func _init() -> void:
 		var id: String = ALIAS.get(f.get_basename(), f.get_basename())
 		var img = Image.load_from_file(ProjectSettings.globalize_path('res://art/raw/' + f))
 		img.convert(Image.FORMAT_RGBA8)
-		img = _cut(img)
+		img = Cut.cut(img)
 		var used: Rect2i = img.get_used_rect()
 		var parts = {'': img}
 		if ARMS.has(id):
@@ -108,43 +109,6 @@ func _split_arm(img: Image, flat: Array) -> Array:
 			body.set_pixelv(at, done[at])
 		todo = rest
 	return [body, arm]
-
-## how strongly a pixel has the background's hue
-func _key(c: Color, green: bool) -> float:
-	return c.g - maxf(c.r, c.b) if green else minf(c.r, c.b) - c.g
-
-func _cut(img: Image) -> Image:
-	var w = img.get_width(); var h = img.get_height()
-	var bg = img.get_pixel(4, 4)
-	var green = bg.g > bg.r
-	var full = _key(bg, green)
-	for y in h:
-		for x in w:
-			var c = img.get_pixel(x, y)
-			var a = 1.0 - smoothstep(full * .25, full * .85, _key(c, green))
-			if a < .04:
-				img.set_pixel(x, y, Color(0, 0, 0, 0))
-			elif a < 1.0: # take the background colour back out of the soft edge
-				img.set_pixel(x, y, Color(clampf((c.r - bg.r * (1 - a)) / a, 0, 1), clampf((c.g - bg.g * (1 - a)) / a, 0, 1), clampf((c.b - bg.b * (1 - a)) / a, 0, 1), a))
-	# remove the colour fringe, only next to see-through pixels so the art keeps its colours
-	var src = img.duplicate()
-	for y in range(3, h - 3):
-		for x in range(3, w - 3):
-			var c: Color = src.get_pixel(x, y)
-			if c.a == 0 or _key(c, green) <= 0:
-				continue
-			var edge = false
-			for d in [Vector2i(3, 0), Vector2i(-3, 0), Vector2i(0, 3), Vector2i(0, -3)]:
-				if src.get_pixel(x + d.x, y + d.y).a < .5:
-					edge = true
-			if edge:
-				var m = _key(c, green)
-				if green:
-					c.g -= m
-				else:
-					c.r -= m; c.b -= m
-				img.set_pixel(x, y, c)
-	return img
 
 ## the same picture shifted from the first body colour to another one
 func _variant(img: Image, from: Color, to: Color) -> Image:
