@@ -60,7 +60,7 @@ const ZONES := [
 	{n='ในอาคาร', lv='', rect=[504,184,1030,488], start=[524,328], types=[], min=1, max=99, count=0, need=99},
 	{n='ตลาดสวัสดิการ', lv='ปลอดภัย', rect=[60,190,600,360], map=[800,256,872,308], start=[336,250], types=[], min=1, max=1, count=0, need=1},
 	# after Lv 40: the plaza again, but the monsters grow with the party level and hit much harder (hp x3, attack x3)
-	{n='ลานอเวจี', lv='Lv 40+ · มอนโตตามเลเวล', rect=[150,100,450,320], start=[310,210], types=['knight','imp','golem','ghost','eye','spider'], min=40, max=99, count=30, need=40,
+	{n='ลานอเวจี', lv='Lv 40+ · มอนโตตามเลเวล', rect=[40,255,640,360], start=[336,310], types=['knight','imp','golem','ghost','eye','spider'], min=40, max=99, count=24, need=40,
 		mul=[3.0, 3.0], elite=.15, ab=true},
 	# outside the school (the school map has a gate for each): the hill over the lake and the beach with the mermaid statue
 	{n='เขาตังกวน', lv='Lv 12–18 · นอกโรงเรียน', rect=[40,175,640,360], start=[330,260], types=['monkey','bat','snake','spider','dog','bird'], min=12, max=18, count=26, need=10,
@@ -125,6 +125,11 @@ const SCENE_M := {
 		[[0,340],[70,340],[80,410],[190,450],[190,560],[110,600],[0,615]], # crates and the bush on the left
 		[[1160,420],[1280,380],[1344,370],[1344,600],[1250,590],[1170,520]], # fountain, sign and bench on the right
 	]}
+## the Abyss: the plaza corrupted at dusk. Only the wide stone floor in front is walkable
+const SCENE_ABYSS := {
+	img = 'res://art/scene/zone_abyss.jpg', scale = 0.5, px = Vector2(1344, 756),
+	block = [[0, 0, 8, 756], [1336, 0, 8, 756], [0, 748, 1344, 8]],
+	poly = [[[0,0],[1344,0],[1344,679],[1210,600],[1052,536],[964,505],[895,497],[491,497],[403,539],[196,600],[0,679]]]}
 ## outside the school: no painting yet, so "style" has ProcScene draw them (a jpg at img takes over when one is added)
 const SCENE_HILL := {
 	img = 'res://art/scene/zone_tangkuan.jpg', style = 'hill', scale = 0.5, px = Vector2(1344, 756),
@@ -145,7 +150,7 @@ const SCENE_BEACH := {
 	poly = [ # the sea down to the wet sand, with the mermaid's rocks in it
 		[[0,0],[1344,0],[1344,395],[1190,405],[1074,405],[928,462],[781,480],[586,470],[391,421],[195,402],[0,392]],
 	]}
-const SCENES := {0: SCENE_A, 1: SCENE_D, 2: SCENE_B, 4: SCENE_M, 5: SCENE_D, 6: SCENE_HILL, 7: SCENE_BEACH}
+const SCENES := {0: SCENE_A, 1: SCENE_D, 2: SCENE_B, 4: SCENE_M, 5: SCENE_ABYSS, 6: SCENE_HILL, 7: SCENE_BEACH}
 
 ## the floors inside the buildings, by theme (Data.DUN[i].theme): one picture each. All coordinates are picture
 ## pixels: "floor" = where you can walk, start / stairs / boss = where the party enters, the way up and the warden.
