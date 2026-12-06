@@ -129,9 +129,10 @@ const SCENE_M := {
 const SCENE_HILL := {
 	img = 'res://art/scene/zone_tangkuan.jpg', style = 'hill', scale = 0.5, px = Vector2(1344, 756),
 	block = [
-		[0, 0, 1344, 340], [0, 0, 24, 756], [1320, 0, 24, 756], [0, 730, 1344, 26], # the hill and the tree row behind it, the edges
-		[104, 476, 32, 28], [1204, 476, 32, 28], [292, 656, 32, 28], [1064, 666, 32, 28], [44, 636, 32, 28], [1274, 636, 32, 28], # trees
-		[418, 396, 44, 28], [878, 376, 44, 28], [478, 616, 44, 28], [838, 636, 44, 28], # rocks
+		[0, 0, 1344, 350], [0, 0, 20, 756], [1324, 0, 20, 756], [0, 742, 1344, 14], # the hill and the tree row at its foot, the edges
+		[0, 630, 600, 126], [1020, 650, 200, 75], # the thick bushes bottom left, the rock bottom right
+		[44, 480, 58, 38], [392, 458, 48, 38], [850, 462, 48, 38], [1046, 362, 40, 28], [1244, 488, 48, 38], # the five big trees
+		[440, 448, 124, 58], [1090, 355, 52, 30], [748, 342, 30, 20], # rocks
 	]}
 const SCENE_BEACH := {
 	img = 'res://art/scene/zone_beach.jpg', style = 'beach', scale = 0.5, px = Vector2(1344, 756),
