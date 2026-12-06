@@ -286,10 +286,14 @@ static func body(p: Painter, a, t: float, moving: bool, flash: bool, helm = null
 			else:
 				p.tri([[-6, -22], [-14 - r * 2 - sway, -3], [-3, -7]], cape)
 	if full != '':
-		var wings: Texture2D = _hpic('wings_%d' % v) if r == 3 else null
-		if wings != null: # a slow flap
-			var wide: float = 46 * (1 + sin(t * 4) * .07)
-			p.sprite(wings, Rect2(-1 - wide / 2, -39, wide, 46.0 * wings.get_height() / wings.get_width()))
+		var wings: Texture2D = _wings(v) if r == 3 else null
+		if wings != null: # the tips beat slowly, the feathers lagging behind
+			var wide := 56.0
+			var high: float = wide * wings.get_height() / wings.get_width()
+			var beat = func(uv: Vector2) -> Vector2:
+				var far := pow(clampf(absf(uv.x - .5) * 2.0, 0.0, 1.0), 1.6)
+				return Vector2(0.0, sin(t * 3.4 - far * 1.4) * 3.4 * far + sin(t * 7.0 + uv.y * 4.0) * .4 * far)
+			p.sprite_sway(wings, Rect2(-1 - wide / 2, -37 - high * .2, wide, high), beat, Color.WHITE, 10, 6)
 		elif r == 3:
 			p.replay(Painter.outline(p.record(draw_cape), 1.2))
 		_full_body(p, full, t, moving, gripping, helm, gloves, boots)
@@ -448,7 +452,7 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 		p.rotate(-1.4)
 	var bf = H.get('buff', {})
 	for i in bf:
-		if bf[i] > 0 and job != 'sword': # the swordsman's buffs are painted (SkillFx.behind)
+		if bf[i] > 0 and not SkillFx.JOBS.has(job): # painted classes have painted buffs (SkillFx.behind)
 			var c: String = Data.JBUFF[job][i - 8].c
 			p.glow(0, -18, 30 + sin(T * 8 + i) * 3, c, .55)
 			p.ellipse_line(0, -2, 20 + fmod(T * 30, 10), 7, c, 1.2)
@@ -460,7 +464,7 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 			var at := Vector2(sin(i * 2.4) * 15, -u * 34)
 			var s := 4.5 * (1 - u)
 			p.tri([at + Vector2(-s * .7, 0), at + Vector2(0, -s * 2.2), at + Vector2(s * .7, 0), at + Vector2(0, s * .7)], '#ffb03bcc' if i % 2 else '#ff4a1fcc')
-	if H.shield > 0 and job != 'sword': # the swordsman's shield is painted (SkillFx.worn)
+	if H.shield > 0 and not SkillFx.JOBS.has(job): # painted classes have a painted shield (SkillFx.worn)
 		p.ellipse_line(0, -19, 23, 28, '#8ff4ff', 2.5)
 		p.glow(0, -19, 34, '#6fe8ff', .4)
 	var bob = absf(sin(T * 13)) * 3 if H.moving else sin(T * 3)
@@ -578,10 +582,18 @@ static func npc(p: Painter, k: String, T: float) -> void:
 const GRIP := {sword_0 = Vector2(0.220, 0.513), sword_1 = Vector2(0.224, 0.551), sword_2 = Vector2(0.228, 0.498)}
 ## per outfit, from make_hero.gd: the point between the feet; the weapon fist round its painted handle
 ## (hand, the handle's angle `rest`, where a guard starts `reach`)
-const FULL := {'3_2': {foot = Vector2(0.490, 0.992), hand = Vector2(0.857, 0.631), rest = -0.849, reach = 4.31, tall = 1.115}}
+const _POSE := {foot = Vector2(0.490, 0.992), hand = Vector2(0.857, 0.631), rest = -0.849, reach = 4.31, tall = 1.115} # every outfit is painted on the same body in the same pose
+const FULL := {'0_0': _POSE, '0_1': _POSE, '0_2': _POSE, '1_0': _POSE, '1_1': _POSE, '1_2': _POSE, '2_0': _POSE, '2_1': _POSE, '2_2': _POSE, '3_0': _POSE, '3_1': _POSE, '3_2': _POSE}
 ## where each weapon picture's handle ends (share of its width): in the hand it is drawn short
 const HILT := {sword_0 = .258, sword_1 = .229, sword_2 = .277}
 const FULL_H := 44.0 # height of the pictured hero, bare-headed, in body units
+
+## the wings of a legendary outfit (art/fx, painted on black)
+static func _wings(v: int) -> Texture2D:
+	var path = 'res://art/fx/wings_3_%d.png' % v
+	if not _tex_cache.has(path):
+		_tex_cache[path] = load(path) if ResourceLoader.exists(path) else null
+	return _tex_cache[path]
 
 static func _hpic(name: String) -> Texture2D:
 	var path = 'res://art/hero/%s.png' % name
@@ -617,6 +629,8 @@ static func _full_hand(key: String) -> Vector2:
 
 ## the layer for a worn item: its own painting if there is one, else the base picture's
 static func _full_layer(key: String, part: String, it = null, none := '') -> Texture2D:
+	if not part in ['body', 'legl', 'legr']:
+		key = '3_2' # head, gloves and fist are the same under every outfit
 	var name = 'full_%s_%s' % [key, part]
 	var own: Texture2D = null
 	if it != null:
@@ -625,6 +639,21 @@ static func _full_layer(key: String, part: String, it = null, none := '') -> Tex
 		own = _hpic('%s_%s' % [name, none])
 	return own if own != null else _hpic(name)
 
+## how far the hem and the cloth of each outfit flutter (body units)
+const SWAY := {'0_0': .35, '0_1': .25, '0_2': 1.0, '1_0': .8, '1_1': 1.5, '1_2': 1.6, '2_0': 1.5, '2_1': 1.3, '2_2': 2.1, '3_0': 1.0, '3_1': 1.1, '3_2': 1.4}
+
+## an outfit's picture with its lower cloth swaying like fabric: more at the hem and the far edges, more when running
+static func _sway_sprite(p: Painter, tex: Texture2D, r: Rect2, key: String, t: float, moving: bool) -> void:
+	var amp: float = SWAY.get(key, 0.0) * (1.6 if moving else 1.0)
+	if amp <= 0:
+		p.sprite(tex, r)
+		return
+	var sway = func(uv: Vector2) -> Vector2:
+		var low := smoothstep(.5, .78, uv.y) * (1.0 - smoothstep(.8, .86, uv.y)) # the feet stay on the ground
+		var edge := .1 + 1.9 * pow(clampf(absf(uv.x - .49) * 2.2, 0.0, 1.0), 2.0) # the cloth at the sides, not the legs
+		var wave := sin(t * 3.1 + uv.y * 6.0 + uv.x * 2.5) + .5 * sin(t * 5.3 - uv.y * 9.0)
+		return Vector2(wave * amp * low * edge, -absf(wave) * amp * .15 * low)
+	p.sprite_sway(tex, r, sway)
 ## the legs step in turn behind the body
 static func _full_body(p: Painter, key: String, t: float, moving: bool, gripping: bool, helm, gloves, boots) -> void:
 	var r = _full_rect(key)
@@ -632,8 +661,8 @@ static func _full_body(p: Painter, key: String, t: float, moving: bool, gripping
 	var lift = cos(t * 13) if moving else 0.0
 	for side in [['legl', 1.0], ['legr', -1.0]]:
 		var move = Vector2(step * 1.6 * side[1], -maxf(0, lift * side[1]) * 2.0)
-		p.sprite(_full_layer(key, side[0], boots), Rect2(r.position + move, r.size))
-	p.sprite(_hpic('full_%s_body' % key), r)
+		_sway_sprite(p, _full_layer(key, side[0], boots), Rect2(r.position + move, r.size), key, t, moving)
+	_sway_sprite(p, _hpic('full_%s_body' % key), r, key, t, moving)
 	p.sprite(_full_layer(key, 'hands' if gripping else 'swinghands', gloves, 'none'), r)
 	p.sprite(_full_layer(key, 'head', helm), r)
 

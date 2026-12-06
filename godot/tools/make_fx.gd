@@ -7,7 +7,7 @@ extends SceneTree
 const OUT := 'res://art/fx'
 const FLOOR := .045 # darker than this is background
 const MOST := 384
-const SOLID := ['ice', 'roar', 'aura', 'orbit'] # would wash out over bright grass if added to it
+const SOLID := ['ice', 'roar', 'aura', 'orbit', 'axe_slam', 'axe_blood', 'axe_giant', 'axe_quake', 'wings_3_0', 'wings_3_1', 'wings_3_2'] # would wash out over bright grass if added to it
 
 func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(OUT)
@@ -26,7 +26,7 @@ func _init() -> void:
 				var lit := maxf(n.r, maxf(n.g, n.b))
 				n.a = 1.0
 				if solid:
-					var a := minf(1.0, lit * 1.35)
+					var a := minf(1.0, lit * (5.0 if f.begins_with('axe_quake') or f.begins_with('wings') else 1.35)) # dark stone must stay solid
 					n = Color(n.r / a, n.g / a, n.b / a, a) if a > 0 else Color(0, 0, 0, 0)
 				img.set_pixel(x, y, n)
 				if lit > .04:

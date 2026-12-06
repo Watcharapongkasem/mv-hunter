@@ -32,12 +32,14 @@ const FULL := {
 		outfit_icon = [388,500, 440,462, 565,458, 625,492, 630,545, 600,570, 606,640, 618,715, 540,740, 424,730, 436,690, 430,640, 442,580, 386,555],
 		hand = Vector2(703, 585), top = Vector2(762, 518), foot = Vector2(515, 888)},
 }
+const BOOTS_OVER := 760 # from this line down the worn boots are drawn over an outfit's own feet
 const HOLES := {helm_1 = [154,310, 196,302, 248,323, 282,302, 282,336, 270,356, 268,404, 240,392, 212,385, 188,385, 187,361, 157,347, 154,330]}
 
 func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(OUT)
 	for id in FULL:
 		_full(id)
+		_outfits(id)
 	# a piece painted on its own replaces the bag picture cut from the worn one
 	for f in DirAccess.get_files_at('res://art/raw/icon'):
 		if f.get_extension().to_lower() in ['jpg', 'jpeg', 'png', 'webp']:
@@ -146,6 +148,42 @@ func _full(id: String) -> void:
 	print('  FULL %s = {foot = Vector2(%.3f, %.3f), hand = Vector2(%.3f, %.3f), rest = %.3f, reach = %.2f, tall = %.3f}' % [
 		name.replace('full_', ''), foot.x, foot.y, hand.x, hand.y, axis.angle(), axis.length() * 44.0 / bare - .9, used.size.y / bare])
 
+## The other outfits are painted on the same body in the same pose as the first one, so they share its
+## head, gloves and fist layers and its cuts. Each only brings its own body, and legs per kind of boots:
+## its own trousers and skirts, with the worn boots drawn over the feet.
+func _outfits(first: String) -> void:
+	var d: Dictionary = FULL[first]
+	var pics = {}
+	for f in DirAccess.get_files_at('res://art/raw/part'):
+		if f.get_extension().to_lower() in ['jpg', 'jpeg', 'png', 'webp']:
+			pics[f.get_basename()] = Cut.cut(_load('res://art/raw/part/' + f))
+	var used: Rect2i = pics.base_bare.get_used_rect()
+	for n in pics:
+		used = used.merge(pics[n].get_used_rect())
+	var below = _poly(d.hem + [700, pics.base_bare.get_height(), 330, pics.base_bare.get_height()])
+	var gloves = d.gloves.map(_poly)
+	var holes: Array = []
+	for q in [_poly(d.head)] + gloves:
+		holes.append_array(Geometry2D.offset_polygon(q, -4))
+	var inside = func(at: Vector2, polys: Array) -> bool:
+		return polys.any(func(q): return Geometry2D.is_point_in_polygon(at, q))
+	for f in DirAccess.get_files_at('res://art/raw/full'):
+		var id: String = f.get_basename()
+		if not id.begins_with('outfit_') or id.ends_with('_swing') or id == first or f.get_extension() == 'import':
+			continue
+		var img: Image = Cut.cut(_load('res://art/raw/full/' + f))
+		var name = id.replace('outfit_', 'full_')
+		_layer(img, used, '%s_body' % name, func(at): return not Geometry2D.is_point_in_polygon(at, below) and not inside.call(at, holes))
+		var boots = {'': null}
+		for n in pics:
+			if n.begins_with('boot_'):
+				boots['_' + n.get_slice('_', 1)] = pics[n]
+		for end in boots:
+			for side in ['legl', 'legr']:
+				var worn: Image = boots[end]
+				_layer(img, used, '%s_%s%s' % [name, side, end], func(at):
+					return at.y >= 690 and at.x >= 250 and at.x < 700 and (at.x < d.split) == (side == 'legl') and (at.y > 728 or not inside.call(at, gloves)), worn)
+		_icon(img, id, func(at): return Geometry2D.is_point_in_polygon(at, _poly(d.outfit_icon)))
 ## the part of a picture where keep(point) holds, trimmed
 func _icon(img: Image, name: String, keep: Callable) -> void:
 	var out = Image.create_empty(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8)
@@ -157,13 +195,17 @@ func _icon(img: Image, name: String, keep: Callable) -> void:
 	_save(out.get_region(out.get_used_rect()), name)
 
 ## the part of a picture where keep(point) holds, on the shared canvas
-func _layer(img: Image, used: Rect2i, name: String, keep: Callable) -> void:
+func _layer(img: Image, used: Rect2i, name: String, keep: Callable, over: Image = null) -> void:
 	var out = Image.create_empty(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8)
 	for y in range(used.position.y, used.end.y):
 		for x in range(used.position.x, used.end.x):
 			var c: Color = img.get_pixel(x, y)
 			if c.a > 0 and keep.call(Vector2(x, y)):
 				out.set_pixel(x, y, c)
+			if over != null and y >= BOOTS_OVER and keep.call(Vector2(x, y)):
+				var b: Color = over.get_pixel(x, y) # worn boots go over the outfit's own feet
+				if b.a > 0:
+					out.set_pixel(x, y, b)
 	_save(out.get_region(used), name, 320)
 func _poly(flat: Array) -> PackedVector2Array:
 	var poly = PackedVector2Array()

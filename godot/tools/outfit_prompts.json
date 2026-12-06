@@ -1,0 +1,17 @@
+{
+  "style": "2D mobile action RPG costume concept, chibi proportions, thick clean dark outline, hand-painted cel shading, bright colors. One single full-body young adventurer, facing right in three-quarter side view, neutral standing pose, arms slightly away from the body, empty hands, no weapon, no hat. Whole body visible and centered. Perfectly flat solid {bg} background, no shadow, no ground, no text, no frame. The costume itself must not contain {bg}.",
+  "outfits": [
+    {"id": "a0_0", "name": "เสื้อพละ", "prompt": "Thai school PE uniform: simple sporty short-sleeve shirt with contrast collar and track pants. Humble starter gear."},
+    {"id": "a0_1", "name": "เกราะสนามกีฬา", "prompt": "Improvised armor made from sports equipment: chest protector, shin guards, elbow pads over a gym shirt. Humble starter gear."},
+    {"id": "a0_2", "name": "เสื้อคลุมกันฝน", "prompt": "Hooded raincoat cape with hood down, rubber buttons, over school clothes. Humble starter gear."},
+    {"id": "a1_0", "name": "เกราะผ้ายันต์", "prompt": "Padded cloth armor wrapped in Thai sacred yantra cloth with painted talisman patterns. Uncommon quality."},
+    {"id": "a1_1", "name": "เกราะเหล็กคราม", "prompt": "Indigo-blue steel plate armor, rounded shoulder guards, leather straps. Uncommon quality."},
+    {"id": "a1_2", "name": "ชุดนินจาราตรี", "prompt": "Dark navy night ninja outfit with scarf, wrapped forearms and legs. Uncommon quality."},
+    {"id": "a2_0", "name": "ชุดจอมยุทธ์มรกต", "prompt": "Emerald green martial-arts master robe with sash and gold trim. Rare, elegant."},
+    {"id": "a2_1", "name": "เกราะทองขุนศึก", "prompt": "Golden warlord armor inspired by traditional Thai warrior dress, layered plates, red cloth accents. Rare."},
+    {"id": "a2_2", "name": "อาภรณ์อำพัน", "prompt": "Flowing amber-orange mystic robes with glowing amber gemstones. Rare."},
+    {"id": "a3_0", "name": "ชุดเทพแก้วคราม", "prompt": "Divine armor of translucent blue crystal with soft inner glow, Thai celestial motifs. Legendary, ornate."},
+    {"id": "a3_1", "name": "เกราะเพลิงครุฑ", "prompt": "Garuda flame armor: red and gold plates, wing-shaped shoulder guards, ember accents. Legendary, ornate."},
+    {"id": "a3_2", "name": "อาภรณ์ราชันม่วง", "prompt": "Royal purple monarch regalia with long mantle and gold Thai ornamentation. Legendary, ornate."}
+  ]
+}

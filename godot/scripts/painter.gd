@@ -224,6 +224,25 @@ func sprite(tex: Texture2D, r: Rect2, tint := Color.WHITE, src := Rect2()) -> vo
 		ci.draw_texture_rect(tex, r, false, tint)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
+## a picture bent by sway.call(uv) -> Vector2, how far each point of it moves (in the same units as r)
+func sprite_sway(tex: Texture2D, r: Rect2, sway: Callable, tint := Color.WHITE, nx := 6, ny := 14) -> void:
+	flush()
+	tint.a *= alpha
+	var pts = PackedVector2Array()
+	var uvs = PackedVector2Array()
+	var cols = PackedColorArray()
+	for j in ny + 1:
+		for i in nx + 1:
+			var uv = Vector2(float(i) / nx, float(j) / ny)
+			pts.append(xf * (r.position + r.size * uv + sway.call(uv)))
+			uvs.append(uv)
+			cols.append(tint)
+	var idx = PackedInt32Array()
+	for j in ny:
+		for i in nx:
+			var a = j * (nx + 1) + i
+			idx.append_array([a, a + 1, a + nx + 1, a + 1, a + nx + 2, a + nx + 1])
+	RenderingServer.canvas_item_add_triangle_array(rid, idx, pts, cols, uvs, PackedInt32Array(), PackedFloat32Array(), tex.get_rid())
 func ellipse_line(x: float, y: float, rx: float, ry: float, color, w: float, a0 := 0.0, a1 := TAU) -> void:
 	var n = 24
 	var pts = PackedVector2Array()

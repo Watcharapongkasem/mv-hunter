@@ -56,7 +56,7 @@ func _ground() -> void:
 	for f in W.FX:
 		if f.k == 'sk':
 			SkillFx.ground(p, f)
-	if W.H.c.job == 'sword' and W.H.down <= 0 and W.dead_t <= 0:
+	if SkillFx.JOBS.has(W.H.c.job) and W.H.down <= 0 and W.dead_t <= 0:
 		SkillFx.behind(p, W.H, T)
 	for d in W.DR:
 		var y: float = d.y - max(0, sin(min(1, d.t * 2.5) * 3.14)) * 13
@@ -69,7 +69,7 @@ func _solid() -> void:
 	for f in W.FX:
 		if f.k == 'sk':
 			SkillFx.solid(p, f)
-	if W.H.c.job == 'sword' and W.H.down <= 0 and W.dead_t <= 0:
+	if SkillFx.JOBS.has(W.H.c.job) and W.H.down <= 0 and W.dead_t <= 0:
 		SkillFx.circle(p, W.H, W.T, true)
 
 func _glow() -> void:
@@ -109,13 +109,9 @@ func _glow() -> void:
 				var a = atan2(f.uy, f.ux)
 				var job: String = f.get('job', 'sword')
 				match job:
-					'axe': # a spinning flaming axe
-						p.glow(x, y, 26, '#ff7a1f', .9)
-						p.save(); p.translate(x, y); p.rotate(W.T * 30); p.scale(.6, .6)
-						p.line([[-12, 0], [12, 0]], '#6b3f1f', 3)
-						p.tri([[8, -1], [5, -12], [16, -10], [14, -1]], '#ffd27a')
-						p.restore()
+					'axe':
 						p.line([[f.x, f.y], [x, y]], '#ff7a1f55', 7 * f.t * 2)
+						SkillFx.fire_wave(p, x, y, f.ux, f.uy, W.T, f.t, 'axe_fly', 84.0)
 					'bow': # a big burning arrow
 						p.glow(x, y, 22, '#ff7a1f', .9)
 						p.line([[x - f.ux * 26, y - f.uy * 26], [x, y]], '#ffe9b0', 2.5)
@@ -155,7 +151,7 @@ func _glow() -> void:
 				p.ellipse_line(f.x, f.y, r * .96, r * .69, '#ffffff', 1)
 				p.alpha = 1
 	var H: Dictionary = W.H
-	if H.c.job == 'sword' and H.down <= 0 and W.dead_t <= 0:
+	if SkillFx.JOBS.has(H.c.job) and H.down <= 0 and W.dead_t <= 0:
 		SkillFx.worn(p, H, T)
 	# particle cores in one batch (glows above are textures, so mixing them would split the batch)
 	for f in W.FX:

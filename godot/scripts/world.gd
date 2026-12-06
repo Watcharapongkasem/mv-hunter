@@ -632,6 +632,7 @@ func _cast(i: int) -> bool:
 	var B = G.boost(l) * (Data.RUNES[path].dmg if path != '' else 1.0)
 	var lasts = 1.5 if path == 'long' else 1.0
 	var job: String = G.C.job
+	var painted: bool = SkillFx.JOBS.has(job)
 	var col: String = Data.JCOL[job]
 	var near = M.filter(func(m): return not m.dead)
 	near.sort_custom(func(a, b): return dist(a, H) < dist(b, H))
@@ -651,8 +652,8 @@ func _cast(i: int) -> bool:
 				if job == 'mage' and not near.any(func(m): return dist(m, H) < r):
 					return false
 				H.spin = .4 if job != 'mage' else 0.0
-				if job == 'sword':
-					sk('spin', H.x, H.y, .45, {r = r + 6})
+				if painted:
+					sk('spin', H.x, H.y, .45, {r = r + 6, pic = 'spin' if job == 'sword' else 'axe_spin', c = '#4aa8ff' if job == 'sword' else '#ff8a2a'})
 					shake = .2
 				else:
 					ring(H.x, H.y, r, col)
@@ -695,10 +696,9 @@ func _cast(i: int) -> bool:
 						sk('dash', t.x, t.y, .45, {ax = from.x, ay = from.y, r = 34.0})
 					else:
 						FX.append({k = 'l', a = from + Vector2(0, -14 * Data.K), b = to + Vector2(0, -14 * Data.K), t = .35, c = '#ffb03b'})
+						if job == 'axe':
+							sk('slam', t.x, t.y, .6, {r = 40.0})
 					var area = 28.0 if job == 'sword' else 40.0
-					if job == 'axe':
-						ring(t.x, t.y, area, col, .45)
-						burst(t.x, t.y, '#c9a27a', 20, 110)
 					for m in near:
 						if dist(m, t) < area:
 							m.stun = 0.0 if big(m) else 1.0
@@ -722,12 +722,9 @@ func _cast(i: int) -> bool:
 				elif style != 'rock':
 					FX.append({k = 'sword', style = style, x = m.x, y = m.y, t = .5 + j * .03})
 				else:
-					burst(m.x, m.y, '#a07850', 8, 90)
+					var wait: float = minf(.35, j * .05)
+					sk('rockfall', m.x, m.y, 1.0, {size = 1.5 if big(m) else 1.1}, wait)
 				dmg_mon(m, (mult * 1.3 if big(m) else mult) * B, true)
-			if style == 'rock':
-				for j in 8:
-					var a = j * TAU / 8
-					FX.append({k = 'l', a = Vector2(H.x, H.y), b = Vector2(H.x + cos(a) * r, H.y + sin(a) * r * .72), t = .45, c = '#c9864a'})
 			if job == 'sword':
 				sk('circle', H.x, H.y, 1.8, {r = r})
 				sk('flash', H.x, H.y, .5, {r = 70.0, c = '#a98bff'})
@@ -735,6 +732,8 @@ func _cast(i: int) -> bool:
 					var a = j * 2.399
 					var d = r * (.3 + .7 * fmod(j * .31, 1.0))
 					sk('rainfall', H.x + cos(a) * d, H.y + sin(a) * d * .72, 1.2, fall.merged({size = 1.0}), .08 + j * .07)
+			elif job == 'axe':
+				sk('slam', H.x, H.y, .8, {r = r * .6})
 			else:
 				ring(H.x, H.y, r, col, .6)
 			shake = .5
@@ -755,11 +754,11 @@ func _cast(i: int) -> bool:
 			var list = near.filter(func(m): return dist(m, H) < r)
 			if list.is_empty():
 				return false
-			if job == 'sword':
-				sk('frost', H.x, H.y, 1.3, {r = r})
-				sk('snow', H.x, H.y, .9, {r = r * 1.15})
+			if painted:
+				sk('frost', H.x, H.y, 1.3, {r = r} if job == 'sword' else {r = r, tint = '#ff9a4a'})
+				sk('snow', H.x, H.y, .9, {r = r * 1.15} if job == 'sword' else {r = r * 1.15, tint = '#ffb347'})
 				shake = .25
-			if job != 'sword':
+			if not painted:
 				ring(H.x, H.y, r, '#bff4ff', .6)
 				burst(H.x, H.y - 6, '#e8fcff', 50 if job != 'mage' else 80, 160 if job != 'mage' else 200)
 			for m in list:
@@ -778,9 +777,9 @@ func _cast(i: int) -> bool:
 			var v = int(round(s.hp * (.18 + l * .02)))
 			H.hp = min(s.hp, H.hp + v)
 			text(H.x, H.y - 24, '+%d' % v, '#7dff9a', 16)
-			if job == 'sword':
-				sk('bubble', H.x, H.y, .5)
-			if job != 'sword':
+			if painted:
+				sk('bubble', H.x, H.y, .5, {} if job == 'sword' else {pic = 'axe_shield', c = '#ffd76a'})
+			if not painted:
 				ring(H.x, H.y, 30, {axe = '#d9d9d9', bow = '#b6ff6a', mage = '#c79bff'}[job], .6)
 			Sfx.play(350, .6, 'sine', 900, .1)
 		6:
@@ -788,10 +787,13 @@ func _cast(i: int) -> bool:
 				return false
 			H.rage = 9.0 * lasts
 			H.rageAtk = .35 + l * .05
-			if job == 'sword':
-				sk('roar', H.x, H.y, .65, {r = 95.0})
-				sk('impact', H.x, H.y, .9, {r = 40.0})
-			if job != 'sword':
+			if painted:
+				sk('roar', H.x, H.y, .65, {r = 95.0} if job == 'sword' else {r = 120.0, tint = '#ffcf70'})
+				if job == 'axe':
+					sk('slam', H.x, H.y, .8, {r = 36.0})
+				else:
+					sk('impact', H.x, H.y, .9, {r = 40.0})
+			if not painted:
 				ring(H.x, H.y, 55, {axe = '#ff3b1f', bow = '#ffe45c', mage = '#ff7ae0'}[job], .6)
 				burst(H.x, H.y - 8, {axe = '#ff5a2a', bow = '#fff27a', mage = '#e9a0ff'}[job], 40, 150)
 			shake = .4
@@ -811,12 +813,12 @@ func _cast(i: int) -> bool:
 			H.buff[i] = G.buff_dur(i, l) * lasts
 			if bd.has('hp'):
 				H.hp += s.hp * G.buff_val(i, 'hp', l)
-			if job == 'sword':
+			if painted:
 				if i == 8:
-					sk('focus', H.x, H.y, 1.0, {})
+					sk('focus' if job == 'sword' else 'blood', H.x, H.y, 1.0 if job == 'sword' else 1.2)
 				else:
-					sk('knight', H.x, H.y, 1.2)
-			if job != 'sword':
+					sk('knight' if job == 'sword' else 'giant', H.x, H.y, 1.2)
+			if not painted:
 				ring(H.x, H.y, 60, bd.c, .7)
 				ring(H.x, H.y, 30, '#ffffff', .5)
 				burst(H.x, H.y - 10, bd.c, 40, 150)
@@ -879,6 +881,12 @@ func skill_effects(dt: float) -> void:
 		c.last = m
 		c.t = .12
 		Sfx.play(1400 + c.n * 60, .07, 'sawtooth', 300, .04)
+	elif job == 'axe':
+		# no dash: the axe stays put and rock bursts out of the ground under each target, blow after blow
+		sk('quake', m.x, m.y, .6, {size = 1.0 + (c.n % 3) * .15})
+		shake = maxf(shake, .12)
+		Sfx.play(160 + c.n * 20, .1, 'square', 60, .08)
+		c.t = .17
 	else:
 		var from = Vector2(H.x, H.y)
 		var to = nav.free_near(m.x + (10 if c.n % 2 else -10), m.y + 2)
@@ -889,7 +897,7 @@ func skill_effects(dt: float) -> void:
 		else:
 			FX.append({k = 'l', a = from + Vector2(0, -7), b = to + Vector2(0, -7), t = .3, c = '#ffb03b'})
 		if job == 'axe':
-			ring(m.x, m.y, 22, '#ffb03b', .3)
+			sk('axeslash', m.x, m.y, .32, {a = c.n * 2.4})
 		Sfx.play(500 + c.n * 80, .08, 'square', 200, .05)
 		c.t = .11 if job == 'sword' else .15
 	dmg_mon(m, c.m, true)
