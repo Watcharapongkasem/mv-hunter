@@ -75,7 +75,7 @@ const MERMAID := 7
 ## type = which monster it is drawn as, hp/atk are set outright, minion = the pair it calls every 16 s
 const ZBOSS := {
 	1: {n='จอมเกราะหินแห่งลานตึก', type='stonelizard', g=0, lv=12, hp=9000, atk=70.0, minion='crab', mlv=8},
-	5: {n='จอมพลอเวจี', type='knight', lv=45, hp=140000, atk=1500.0, minion='imp', mlv=44},
+	5: {n='จอมพลอเวจี', type='abyssknight', g=0, lv=45, hp=140000, atk=1500.0, minion='imp', mlv=44},
 	6: {n='พญาลิงเขาตังกวน', type='kingmonkey', g=0, lv=16, hp=30000, atk=300.0, minion='bat', mlv=14},
 	7: {n='นางเงือกพิโรธ', type='nangngueak', g=0, lv=25, hp=70000, atk=520.0, minion='slime', mlv=24},
 }
@@ -264,6 +264,7 @@ const MT := {
 	kingmonkey={n='พญาลิงเขาตังกวน',hp=42,atk=6,v=44,rg=48,cd=1.6,h=40,fly=0},
 	nangngueak={n='นางเงือกพิโรธ',hp=42,atk=6,v=44,rg=48,cd=1.6,h=44,fly=0},
 	stonelizard={n='จอมเกราะหินแห่งลานตึก',hp=42,atk=6,v=36,rg=48,cd=1.6,h=30,fly=0}, # zone D
+	abyssknight={n='จอมพลอเวจี',hp=42,atk=6,v=44,rg=48,cd=1.6,h=48,fly=0}, # the Abyss
 }
 
 const RAR := [
@@ -493,7 +494,7 @@ static func mgrade(lv) -> int:
 ## top of the head per monster type, for horns and crowns
 const HEAD := {monkey=[6.5,-23], bird=[7,-33.5], lizard=[14,-15], snake=[9,-26], dog=[11,-23], slime=[0,-23],
 	bat=[0,-32.5], spider=[7,-16], toad=[5,-24], shroom=[0,-31], crab=[0,-19], ghost=[0,-43], golem=[.5,-39],
-	eye=[0,-39], knight=[0,-42], imp=[2,-28], kingmonkey=[6,-38], nangngueak=[0,-42], stonelizard=[22,-27]}
+	eye=[0,-39], knight=[0,-42], imp=[2,-28], kingmonkey=[6,-38], nangngueak=[0,-42], stonelizard=[22,-27], abyssknight=[0,-40]}
 # [body, trim, cape, hair]
 const CLOTH := [
 	[['#2563eb','#ffd23f','#d6204a','#161017'],['#b91c1c','#f4f4f5','#1f2937','#161017'],['#4b7a3a','#e8d9a0','#33502a','#161017']],

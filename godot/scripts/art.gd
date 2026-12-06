@@ -1141,6 +1141,7 @@ const SPRITES := {
 	kingmonkey = {h = 40.0, lift = 0.0, dx = 0.0, head = [6, -38]},
 	nangngueak = {h = 44.0, lift = 4.0, dx = 0.0, head = [0, -42]},
 	stonelizard = {h = 36.0, lift = 0.0, dx = 0.0, head = [26, -33]},
+	abyssknight = {h = 48.0, lift = 0.0, dx = 0.0, head = [0, -40]},
 }
 ## monsters that hit with an arm: its shoulder (share of the picture, printed by make_sprites.gd)
 ## and the angle it is raised to, then swung down to; big = how much it swells so it can be seen
@@ -1234,7 +1235,7 @@ static func _swing(a: float) -> float:
 static func _attack_pose(p: Painter, type: String, a: float) -> void:
 	var k = _swing(a)
 	var back = maxf(-k, 0); var hit = maxf(k, 0)
-	if ARMS.has(type) or type in ['kingmonkey', 'stonelizard']: # the arm does the hitting, the body only leans into it
+	if ARMS.has(type) or type in ['kingmonkey', 'stonelizard', 'abyssknight']: # the arm does the hitting, the body only leans into it
 		_strike(p, back, hit, 3, 0.0, .06)
 		return
 	match type:
