@@ -7,7 +7,7 @@ const SUB := Color('#556677')
 
 var th: Theme
 var lbl_lv: Label; var lbl_gold: Label; var lbl_stone: Label; var lbl_tk: Label
-var hp_bar: ProgressBar; var hp_txt: Label; var mp_bar: ProgressBar; var mp_txt: Label; var mpot_btn: Button; var mpot_count: Label
+var hp_bar: ProgressBar; var hp_txt: Label; var mp_bar: ProgressBar; var mp_txt: Label; var mpot_btn: Button; var mpot_count: Label; var dodge_btn: Button
 var pending_bf = null # [item id, buff] rolled and not yet accepted or refused
 var xp_bar: ProgressBar; var xp_txt: Label
 var quest_lbl: Label; var toast_box: PanelContainer; var toast_lbl: Label; var toast_tw: Tween
@@ -114,7 +114,7 @@ func btn(t: String, cb: Callable, disabled := false, bg = null) -> Button:
 	if bg != null:
 		style_btn(b, Color(bg))
 	b.pressed.connect(func():
-		Sfx.play(700, .04, 'sine', 900, .02)
+		Sfx.cue('ui_click', 700, .04, 'sine', 900, .02)
 		cb.call())
 	return b
 
@@ -352,6 +352,10 @@ func _build_pad() -> void:
 	pad.add_child(pot_btn)
 	mpot_btn = _round_btn('💧', W.drink_mp)
 	pad.add_child(mpot_btn)
+	dodge_btn = _round_btn('กลิ้ง', func(): W.dodge())
+	dodge_btn.add_theme_font_size_override('font_size', 15)
+	style_btn(dodge_btn, Color('#1f4a66'), 30, Color('#8fe8ff'), 3)
+	pad.add_child(dodge_btn)
 	auto_btn = btn('ออโต้', func():
 		G.S.auto = not G.S.auto
 		G.save()
@@ -432,7 +436,7 @@ func _tap_npc(at: Vector2) -> void:
 	var q: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * at
 	for k in Data.NPCS:
 		if q.distance_to(Vector2(Data.NPCS[k].x, Data.NPCS[k].y - 12)) < 16:
-			Sfx.play(700, .04, 'sine', 900, .02)
+			Sfx.cue('ui_click', 700, .04, 'sine', 900, .02)
 			open_npc(k)
 			return
 
@@ -820,6 +824,10 @@ func hud() -> void:
 		veil.set_frac(1.0 if lock else left_cd / veil.total if left_cd > 0 else 0.0)
 		cd.visible = lock or left_cd > 0
 		cd.text = ('🎖️' if C.lv >= Data.SKILLS[i].lv else 'Lv%d' % Data.SKILLS[i].lv) if lock else str(ceili(left_cd))
+	var dv: CooldownVeil = dodge_btn.get_node('veil')
+	var dcd: float = W.H.roll_cd
+	dv.total = maxf(dv.total, dcd) if dcd > 0 else 0.0
+	dv.set_frac(dcd / dv.total if dcd > 0 else 0.0)
 	if pot_count == null:
 		pot_count = _badge(pot_btn, Color('#e8375f'))
 	_set_badge(pot_count, str(S.pot))
@@ -1359,7 +1367,7 @@ func draw_pick() -> void:
 		if i.r >= 2 or G.keep(i):
 			risk += 1
 	h3('เลือกขาย/ย่อย %d/%d' % [list.size(), Data.BAG])
-	para('แตะของเพื่อเลือก หรือเลือกยกกลุ่ม (ข้ามของตีบวกและของที่ดีกว่าที่ใส่)')
+	para('แตะของเพื่อเลือก หรือเลือกยกกลุ่ม (ข้ามของตีบวก และของที่ฮีโร่ในปาร์ตี้ยังต้องใช้)')
 	var chips = HFlowContainer.new()
 	for r in 4:
 		var n = list.filter(func(x): return x.r == r and not G.keep(x)).size()

@@ -135,6 +135,44 @@ func _self_test() -> void:
 	G.C.eq.w.plus = 9
 	await get_tree().create_timer(6).timeout
 	await shot.call('zone_a')
+	# a blow moves the whole body; a roll cannot be hit; the boss shows each attack before it lands
+	W.clear_monsters()
+	W.H.swing = Art.SWING_T * .45
+	await shot.call('strike')
+	W.H.roll_cd = 0.0
+	W.H.hp = float(G.stats().hp)
+	var hp0: float = W.H.hp
+	print('dodge=', W.dodge(Vector2.LEFT), ' again=', W.dodge())
+	await get_tree().create_timer(.15).timeout
+	await shot.call('roll')
+	W.hurt_hero(50, W.H)
+	print('roll: hp lost while rolling=', hp0 - W.H.hp, ' (want 0)')
+	await get_tree().create_timer(.4).timeout
+	W.hurt_hero(50, W.H)
+	print('after roll: hp lost=', hp0 - W.H.hp, ' (want > 0)')
+	var bm = W.spawn('boss', 10, Vector2(W.H.x + 70, W.H.y))
+	bm.rage = true
+	for kind in ['slam', 'charge', 'nova']:
+		bm.cast = null
+		W.H.roll = 0.0; W.H.roll_cd = 0.0
+		W.H.hp = float(G.stats().hp)
+		W._cast_start(bm, W.H, kind)
+		await get_tree().create_timer(.5).timeout
+		await shot.call('boss_' + kind)
+		bm.cast.t = .01
+		W.H.roll = Art.ROLL_T # inside the warning, but rolling
+		await get_tree().create_timer(.1).timeout
+		print('boss ', kind, ' on a rolling hero: hp lost=', G.stats().hp - W.H.hp, ' (want 0) stunned=', bm.stun > 0)
+		W.H.roll = 0.0
+		W.H.x = bm.x - 40; W.H.y = bm.y # beside the boss, in the way of all three
+		bm.cast = null
+		bm.stun = 0.0
+		W._cast_start(bm, W.H, kind)
+		bm.cast.t = .01
+		await get_tree().create_timer(.1).timeout
+		print('boss ', kind, ' on a standing hero: hp lost=', G.stats().hp - W.H.hp, ' (want > 0)')
+	W.clear_monsters()
+	W.boss = null
 	for i in 8:
 		W.H.mp = 9999.0
 		W.skill(i)
@@ -496,6 +534,7 @@ func _process(dt: float) -> void:
 	var tw = Time.get_ticks_usec()
 	Art.warm_step(3000)
 	Sfx.warm_step(2000)
+	Sfx.music(W.music_track())
 	W.perf_add('warm', Time.get_ticks_usec() - tw)
 	_update_xray()
 	var vs = get_viewport_rect().size
@@ -540,6 +579,8 @@ func _unhandled_key_input(e: InputEvent) -> void:
 			W.drink()
 		KEY_E:
 			W.drink_mp()
+		KEY_SPACE, KEY_SHIFT:
+			W.dodge()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:

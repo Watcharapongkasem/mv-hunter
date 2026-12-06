@@ -1,17 +1,116 @@
 extends Node
 ## Autoload "Sfx": tiny synth that makes the same beeps as the web version's WebAudio oscillators.
 
+## Sound files are optional: drop them in res://audio/ (see audio/README.md) and they are used
+## instead of the synth beeps; without a file the game falls back to the beep.
+
 const RATE := 22050
-var mute = false
+const SFX_DIR := 'res://audio/sfx/'
+const BGM_DIR := 'res://audio/bgm/'
+const EXTS := ['.ogg', '.mp3', '.wav']
+const BGM_DB := -10.0 # music sits under the effects
+const FADE := 1.2 # seconds to crossfade between tracks
+
+var mute = false:
+	set(v):
+		mute = v
+		_apply_mute()
 var _cache = {}
+var _files = {} # name -> AudioStream or null (not found), so a missing file is only looked up once
 var _players: Array[AudioStreamPlayer] = []
 var _next = 0
+var _music: Array[AudioStreamPlayer] = []
+var _track = ''
+var _want = ''
+var _cur = 0 # which of the two music players is the audible one
 
 func _ready() -> void:
 	for i in 10:
 		var a = AudioStreamPlayer.new()
 		add_child(a)
 		_players.append(a)
+	for i in 2:
+		var m = AudioStreamPlayer.new()
+		m.volume_db = -80.0
+		add_child(m)
+		_music.append(m)
+
+# ---------- files ----------
+func _find(dir: String, name: String) -> AudioStream:
+	var key = dir + name
+	if _files.has(key):
+		return _files[key]
+	var s: AudioStream = null
+	for e in EXTS:
+		var p = dir + name + e
+		if ResourceLoader.exists(p):
+			s = load(p)
+			break
+	_files[key] = s
+	return s
+
+## A named sound effect. The name goes from specific to general: 'skill2_sword' tries
+## skill2_sword.ogg, then skill2.ogg; with neither it plays the beep (f, d, type, to, v).
+func cue(name: String, f: float, d := .1, type := 'triangle', to := -1.0, v := .05) -> void:
+	if mute:
+		return
+	var n = name
+	while true:
+		var s = _find(SFX_DIR, n)
+		if s != null:
+			_play_stream(s)
+			return
+		var cut = n.rfind('_')
+		if cut < 0:
+			break
+		n = n.substr(0, cut)
+	play(f, d, type, to, v)
+
+func _play_stream(s: AudioStream) -> void:
+	var p = _players[_next]
+	_next = (_next + 1) % _players.size()
+	p.stream = s
+	p.play()
+
+# ---------- music ----------
+## Which track should play now; '' for silence. Safe to call every frame.
+func music(track: String) -> void:
+	_want = track
+	if track == _track:
+		return
+	_track = track
+	_switch()
+
+func _switch() -> void:
+	var old = _music[_cur]
+	var s: AudioStream = null
+	if _track != '' and not mute:
+		s = _find(BGM_DIR, _track)
+	if s == null:
+		_fade(old, -80.0, true)
+		return
+	if old.playing and old.stream == s:
+		return
+	if 'loop' in s:
+		s.loop = true
+	_cur = 1 - _cur
+	var nw = _music[_cur]
+	nw.stream = s
+	nw.volume_db = -80.0
+	nw.play()
+	_fade(nw, BGM_DB, false)
+	_fade(old, -80.0, true)
+
+func _fade(p: AudioStreamPlayer, db: float, stop_after: bool) -> void:
+	var tw = create_tween()
+	tw.tween_property(p, 'volume_db', db, FADE)
+	if stop_after:
+		tw.tween_callback(func(): if p.volume_db <= -79.0: p.stop())
+
+func _apply_mute() -> void:
+	if _music.is_empty():
+		return
+	_switch() # mute -> fades everything out, unmute -> starts the wanted track again
 
 ## f: start Hz, d: seconds, type: sine/square/sawtooth/triangle, to: end Hz, v: volume
 func play(f: float, d := .1, type := 'triangle', to := -1.0, v := .05) -> void:

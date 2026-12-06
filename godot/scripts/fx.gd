@@ -37,6 +37,26 @@ func _windows() -> void:
 				var q = WorldMap.pt(o,-o.w / 2 + 14 + i * 38, o.d / 2, 14 + (i % 3) * 8)
 				p.glow(q.x, q.y, 9, '#ffb347', .12)
 
+## the red warning of a boss attack: the area, filling up until the blow lands
+func _warning(c: Dictionary, T: float) -> void:
+	var k: float = clampf(1 - c.t / c.max, 0, 1)
+	var flash: float = 1.0 if c.t > .3 else (.6 + .4 * sin(T * 40)) # blinks in the last moment
+	match c.k:
+		'charge':
+			var a := Vector2(c.x, c.y)
+			var b := Vector2(c.x + c.ux * c.len, c.y + c.uy * c.len)
+			var e := a.lerp(b, k)
+			p.line([a, b], '#ff234f33', c.w * 2)
+			p.line([a, e], '#ff234f77', c.w * 2 * flash)
+			var n: Vector2 = Vector2(-c.uy, c.ux) * c.w
+			p.line([a + n, b + n], '#ff6a88', 2)
+			p.line([a - n, b - n], '#ff6a88', 2)
+			p.tri([b + Vector2(c.ux, c.uy) * 14, b + n * 1.3, b - n * 1.3], '#ff6a88')
+		_:
+			p.oval(c.x, c.y, c.r, c.r * .75, '#ff234f33')
+			p.oval(c.x, c.y, c.r * k, c.r * .75 * k, '#ff234f66' if flash > .8 else '#ff8aa0aa')
+			p.ellipse_line(c.x, c.y, c.r, c.r * .75, '#ff6a88', 2)
+
 func _ground() -> void:
 	var T: float = W.T
 	if W.dun != null:
@@ -49,10 +69,7 @@ func _ground() -> void:
 			p.text('▲ ขึ้นชั้น', q.x, q.y - 16 - absf(sin(T * 4)) * 3, 9, '#fff', '#10173a', 2)
 	for m in W.M:
 		if m.cast != null:
-			var k: float = 1 - m.cast.t / 1.2
-			p.oval(m.cast.x, m.cast.y, 52, 39, '#ff234f33')
-			p.oval(m.cast.x, m.cast.y, 52 * k, 39 * k, '#ff234f66')
-			p.ellipse_line(m.cast.x, m.cast.y, 52, 39, '#ff6a88', 2)
+			_warning(m.cast, T)
 	for f in W.FX:
 		if f.k == 'sk':
 			SkillFx.ground(p, f)

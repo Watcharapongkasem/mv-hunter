@@ -124,6 +124,7 @@ func new_hero(c: Dictionary) -> Dictionary:
 	return {c = c, down = 0.0, x = 373.0, y = 225.0, face = 1, cd = cd, shield = 0.0, rage = 0.0, rageAtk = 0.0,
 		chain = null, potCd = 0.0, wait = 0.0, swing = 0.0, spin = 0.0, flash = 0.0, hp = 1.0, mp = 1.0, mpotCd = 0.0, moving = false,
 		chase = null, best = 0.0, since = 0.0,
+		roll = 0.0, roll_cd = 0.0, roll_dir = Vector2.RIGHT, # dodge roll: time left, cooldown, heading
 		buff = {}, aura_t = 0.0, lab_t = 0.0, cls_t = 0.0, # buff: skill index -> seconds left; *_t: set effect timers
 		using = -1, basic = false, leeched = 0.0} # which skill / a basic attack is dealing damage now
 
@@ -231,6 +232,14 @@ func leave_market() -> void:
 	else:
 		travel(S.back)
 
+## Which background track fits where the player is (see audio/README.md)
+func music_track() -> String:
+	if dun != null:
+		return 'dungeon_boss' if dun.get('last', false) else 'dungeon'
+	if zone == Data.MARKET:
+		return 'market'
+	return 'zone%d' % zone
+
 func travel(z: int) -> void:
 	if G.plv() < Data.ZONES[z].need:
 		toast('ต้อง Lv %d' % Data.ZONES[z].need)
@@ -251,7 +260,7 @@ func travel(z: int) -> void:
 	if z == 2:
 		boss = spawn('boss', 10, Vector2(335, 235))
 		toast('👑 พญาวานรแก้ว! หลบวงสีแดง', '#ff8ad8')
-		Sfx.play(80, 1.2, 'sawtooth', 45, .12)
+		Sfx.cue('boss_spawn', 80, 1.2, 'sawtooth', 45, .12)
 		shake = .6
 	else:
 		populate()
@@ -339,6 +348,7 @@ func floor_start() -> void:
 	clear_monsters(); DR.clear(); PR.clear(); boss = null; FX.clear()
 	gather(dun.start)
 	var last: bool = dun.f % 5 == 0 if d.floors == 999 else dun.f == d.floors
+	dun.last = last
 	var n: int = 32 if last else min(64, 45 + dun.f * 3)
 	for i in n:
 		spawn(d.types.pick_random(), lv, spot(3, 130), randf() < .06)
@@ -427,7 +437,7 @@ func dmg_mon(m: Dictionary, mult: float, quiet := false) -> void:
 	if s.leech:
 		H.hp = min(s.hp, H.hp + d * s.leech / 100.0)
 	if not quiet:
-		Sfx.play(420 if cr else 300, .06, 'square', 180 if cr else 140, .025)
+		Sfx.cue('crit' if cr else 'hit', 420 if cr else 300, .06, 'square', 180 if cr else 140, .025)
 	if m.hp <= 0:
 		kill(m)
 
@@ -534,7 +544,7 @@ func pick_up(d: Dictionary) -> void:
 	if bare != null:
 		bare.c.eq[it.s] = it
 		toast('%s สวมใส่ %s' % [Data.JOBS[bare.c.job].ic, G.iname(it)], Data.RAR[it.r].c)
-	elif it.r < S.salv and not G.is_better_any(it):
+	elif it.r < S.salv and not G.is_needed(it):
 		text(H.x, H.y - 46 * Data.K, 'ขาย +' + G.salv_text(G.take_salvage(it)), '#7ff5ff')
 	elif S.bag.size() >= Data.BAG:
 		G.take_salvage(it)
@@ -580,6 +590,12 @@ func gain(x: int) -> void:
 func hurt_hero(d: float, h: Dictionary) -> void:
 	if not alive(h):
 		return
+	if h.roll > .04: # rolling: the blow passes through
+		if h.get('dodged_t', -1.0) < T - .3:
+			h.dodged_t = T
+			text(h.x, h.y - 40 * Data.K, 'หลบ!', '#8ff4ff', 13)
+			ring(h.x, h.y, 22, '#8ff4ff', .35)
+		return
 	var me = H
 	use(h)
 	_hurt(d)
@@ -610,6 +626,34 @@ func _hurt(d: float) -> void:
 		else:
 			toast('%s ล้ม! ฟื้นใน %d วิ' % [G.title(), REVIVE], '#ff9a9a')
 			swap_due = SOLO and is_same(H, party[lead])
+
+const ROLL_DIST := 78.0
+const ROLL_CD := 1.1
+
+## roll out of the way: you cannot be hit for the first part of it. Steer with the stick to pick the
+## way; with none it rolls away from the nearest monster (or the way the hero faces).
+func dodge(dir := Vector2.ZERO) -> bool:
+	if dead_t > 0 or H.down > 0 or H.roll > 0 or H.roll_cd > 0:
+		return false
+	if dir == Vector2.ZERO:
+		if joy_on():
+			dir = Vector2(joy.x, joy.y).normalized()
+		else:
+			var near = null
+			var bd = 150.0
+			for m in M:
+				if not m.dead and dist(m, H) < bd:
+					bd = dist(m, H); near = m
+			dir = Vector2(H.x - near.x, H.y - near.y).normalized() if near != null else Vector2(H.face, 0)
+	H.roll = Art.ROLL_T
+	H.roll_cd = ROLL_CD
+	H.roll_dir = dir
+	H.swing = 0.0; H.spin = 0.0; H.chase = null
+	if absf(dir.x) > .1:
+		H.face = -1 if dir.x < 0 else 1
+	burst(H.x, H.y, '#cfe9ff', 8, 60)
+	Sfx.play(420, .16, 'sine', 160, .05)
+	return true
 
 ## damage everything in a straight line from the hero toward t; returns the direction
 func _line_hit(t: Dictionary, near: Array, length: float, width: float, mult: float, stun := 0.0) -> Vector2:
@@ -673,7 +717,7 @@ func _cast(i: int) -> bool:
 				for m in list:
 					shoot(m)
 					dmg_mon(m, 1.7 * B, true)
-				H.swing = .22
+				H.swing = Art.SWING_T
 			else:
 				var r = {sword = 46.0, axe = 56.0, mage = 70.0}[job]
 				var mult = {sword = 1.8, axe = 2.0, mage = 1.7}[job]
@@ -691,7 +735,7 @@ func _cast(i: int) -> bool:
 				for m in near:
 					if dist(m, H) < r + (14 if big(m) else 0):
 						dmg_mon(m, mult * B, true)
-				Sfx.play(250 if job != 'mage' else 700, .3, 'sawtooth' if job != 'mage' else 'sine', 800 if job != 'mage' else 200, .06)
+				Sfx.cue('skill0_' + job, 250 if job != 'mage' else 700, .3, 'sawtooth' if job != 'mage' else 'sine', 800 if job != 'mage' else 200, .06)
 		1:
 			var reach_ = 145.0 if job == 'bow' else 120.0
 			if near.is_empty() or dist(near[0], H) > reach_:
@@ -701,8 +745,8 @@ func _cast(i: int) -> bool:
 				'bow':
 					var u = _line_hit(t, near, 150, 16, 2.6 * B, 1.0)
 					FX.append({k = 'l', a = Vector2(H.x, H.y - 7), b = Vector2(H.x + u.x * 150, H.y + u.y * 150 - 7), t = .3, c = col})
-					H.swing = .22
-					Sfx.play(1200, .15, 'square', 300, .06)
+					H.swing = Art.SWING_T
+					Sfx.cue('skill1_bow', 1200, .15, 'square', 300, .06)
 				'mage':
 					_bolt(t.x, t.y - 6)
 					ring(t.x, t.y, 26, col, .4)
@@ -711,9 +755,9 @@ func _cast(i: int) -> bool:
 						if dist(m, t) < 26:
 							m.stun = 0.0 if big(m) else 1.0
 							dmg_mon(m, (3.0 if is_same(m, t) else 1.5) * B, true)
-					H.swing = .22
+					H.swing = Art.SWING_T
 					shake = .25
-					Sfx.play(1800, .25, 'sawtooth', 100, .08)
+					Sfx.cue('skill1_mage', 1800, .25, 'sawtooth', 100, .08)
 				_:
 					var from = Vector2(H.x, H.y)
 					var dv = Vector2(t.x - H.x, t.y - H.y)
@@ -732,7 +776,7 @@ func _cast(i: int) -> bool:
 							m.stun = 0.0 if big(m) else 1.0
 							dmg_mon(m, (2.6 if job == 'sword' else 2.8) * B, true)
 					shake = .25 if job == 'sword' else .4
-					Sfx.play(900 if job == 'sword' else 160, .2, 'square', 150, .07)
+					Sfx.cue('skill1_' + job, 900 if job == 'sword' else 160, .2, 'square', 150, .07)
 		2:
 			var r = 105.0
 			var list = near.filter(func(m): return dist(m, H) < r)
@@ -765,18 +809,18 @@ func _cast(i: int) -> bool:
 			else:
 				ring(H.x, H.y, r, col, .6)
 			shake = .5
-			Sfx.play(1200 if job != 'axe' else 90, .8, 'sawtooth', 80, .1)
+			Sfx.cue('skill2_' + job, 1200 if job != 'axe' else 90, .8, 'sawtooth', 80, .1)
 		3:
 			if near.is_empty() or dist(near[0], H) > (135.0 if job == 'bow' or job == 'mage' else 120.0):
 				return false
 			var u = _line_hit(near[0], near, 140, 20, {sword = 3.2, axe = 3.4, bow = 3.2, mage = 3.4}[job] * B)
-			H.swing = .22
+			H.swing = Art.SWING_T
 			FX.append({k = 'wave', job = job, x = H.x, y = H.y - 6, ux = u.x, uy = u.y, t = .4})
 			if job == 'sword':
 				sk('scorch', H.x, H.y, 1.2, {ux = u.x, uy = u.y})
 				sk('flash', H.x, H.y, .35, {r = 50.0, c = '#ff7a1f'})
 			shake = .3
-			Sfx.play(180, .45, 'sawtooth', 700, .09)
+			Sfx.cue('skill3_' + job, 180, .45, 'sawtooth', 700, .09)
 		4:
 			var r = 90.0 if job == 'mage' else 70.0
 			var list = near.filter(func(m): return dist(m, H) < r)
@@ -796,7 +840,7 @@ func _cast(i: int) -> bool:
 				if job == 'bow':
 					shoot(m)
 				dmg_mon(m, 1.6 * B, true)
-			Sfx.play(1500, .5, 'sine', 300, .1)
+			Sfx.cue('skill4_' + job, 1500, .5, 'sine', 300, .1)
 		5:
 			var close = near.filter(func(m): return dist(m, H) < 60).size()
 			if H.hp > s.hp * .9 and not near.any(big) and close < 3:
@@ -809,7 +853,7 @@ func _cast(i: int) -> bool:
 				sk('bubble', H.x, H.y, .5, {} if job == 'sword' else {pic = 'axe_shield', c = '#ffd76a'})
 			if not painted:
 				ring(H.x, H.y, 30, {axe = '#d9d9d9', bow = '#b6ff6a', mage = '#c79bff'}[job], .6)
-			Sfx.play(350, .6, 'sine', 900, .1)
+			Sfx.cue('skill5_' + job, 350, .6, 'sine', 900, .1)
 		6:
 			if near.is_empty() or dist(near[0], H) > (130.0 if job == 'bow' or job == 'mage' else 90.0):
 				return false
@@ -825,14 +869,14 @@ func _cast(i: int) -> bool:
 				ring(H.x, H.y, 55, {axe = '#ff3b1f', bow = '#ffe45c', mage = '#ff7ae0'}[job], .6)
 				burst(H.x, H.y - 8, {axe = '#ff5a2a', bow = '#fff27a', mage = '#e9a0ff'}[job], 40, 150)
 			shake = .4
-			Sfx.play(120, .6, 'sawtooth', 420, .12)
+			Sfx.cue('skill6_' + job, 120, .6, 'sawtooth', 420, .12)
 		7:
 			if near.is_empty() or dist(near[0], H) > (140.0 if job == 'bow' or job == 'mage' else 110.0):
 				return false
 			var n = {sword = 8, axe = 6, bow = 10, mage = 8}[job]
 			var mult = {sword = 1.7, axe = 2.2, bow = 1.4, mage = 1.6}[job]
 			H.chain = {n = n, t = 0.0, m = mult * B, last = null}
-			Sfx.play(600, .3, 'square', 1200, .07)
+			Sfx.cue('skill7_' + job, 600, .3, 'square', 1200, .07)
 		8, 9:
 			# buff skills: only worth casting with monsters around
 			if near.is_empty() or dist(near[0], H) > 130 or H.buff.get(i, 0.0) > 1:
@@ -852,7 +896,7 @@ func _cast(i: int) -> bool:
 				burst(H.x, H.y - 10, bd.c, 40, 150)
 			text(H.x, H.y - 60 * Data.K, bd.ic + ' ' + bd.n, bd.c, 15)
 			shake = .3
-			Sfx.play(300, .7, 'triangle', 1100, .1)
+			Sfx.cue('skill%d_%s' % [i, job], 300, .7, 'triangle', 1100, .1)
 	H.cd[i] = G.sk_cooldown(i)
 	if path == 'heal':
 		H.hp = min(s.hp, H.hp + s.hp * .12)
@@ -1121,7 +1165,23 @@ func hero_step(dt: float, f: Dictionary) -> void:
 	for i in Data.SKILLS.size():
 		H.cd[i] = max(0, H.cd[i] - cdt)
 	H.potCd -= dt; H.mpotCd -= dt; H.wait -= dt; H.swing -= dt; H.spin -= dt; H.flash -= dt
+	H.roll_cd -= dt
 	H.moving = false
+	if H.roll > 0 and H.down <= 0:
+		H.roll -= dt
+		var rv: float = ROLL_DIST / Art.ROLL_T
+		var rx: float = H.x + H.roll_dir.x * rv * dt; var ry: float = H.y + H.roll_dir.y * rv * dt
+		if not nav.solid_at(rx, H.y) and rx > 8 and rx < Data.WW - 8: H.x = rx
+		if not nav.solid_at(H.x, ry) and ry > 8 and ry < Data.WH - 8: H.y = ry
+		H.moving = true
+		H.erase('path')
+		if randf() < dt * 30:
+			burst(H.x, H.y, '#dfeeff', 1, 25)
+		for d in DR:
+			if dist(d, H) < 24 and d.t > .4 and not d.dead:
+				pick_up(d)
+		skill_effects(dt)
+		return
 	if H.down > 0:
 		H.down -= dt
 		if H.down <= 0:
@@ -1135,6 +1195,8 @@ func hero_step(dt: float, f: Dictionary) -> void:
 	# the ออโต้ button is about the front hero; followers always fight by themselves
 	var auto: bool = S.auto or not is_front
 	var hv: float = 78 * (1 + G.buffed('mv') + s.mv / 100.0)
+	if is_front and S.auto and not joy_on():
+		_auto_dodge()
 	H.hp = min(s.hp, H.hp + s.hp * .008 * dt)
 	H.mp = min(s.mp, H.mp + s.mregen * dt)
 	if auto and H.hp < s.hp * .4:
@@ -1164,7 +1226,7 @@ func hero_step(dt: float, f: Dictionary) -> void:
 	var steering = is_front and joy_on()
 	if t != null and dist(t, H) <= reach(t) + 6 and not steering and H.wait <= 0:
 		H.wait = .8 / (1 + s.spd / 100.0)
-		H.swing = .22
+		H.swing = Art.SWING_T
 		H.face = -1 if t.x < H.x else 1
 		H.basic = true
 		H.mp = min(s.mp, H.mp + s.mhit)
@@ -1254,6 +1316,75 @@ func _follow(dt: float, hv: float, f: Dictionary, t, td: float) -> void:
 		if Vector2(H.x, H.y).distance_to(goal) > 9:
 			H.moving = not nav.nav(H, goal.x, goal.y, hv, dt)
 
+# ---------- boss attacks: each one shows where it will land, then lands when the warning runs out ----------
+## kinds: slam (a circle where the hero stood), charge (a lane the boss rushes down), nova (a ring round the boss)
+func _cast_start(m: Dictionary, tg: Dictionary, kind: String) -> void:
+	var u := Vector2(tg.x - m.x, tg.y - m.y).normalized()
+	m.face = -1 if tg.x < m.x else 1
+	m.slam = 4.0 if m.get('rage', false) else 5.5
+	match kind:
+		'charge':
+			m.cast = {k = 'charge', x = m.x, y = m.y, ux = u.x, uy = u.y, len = 210.0, w = 20.0, t = 1.0, max = 1.0}
+		'nova':
+			m.cast = {k = 'nova', x = m.x, y = m.y, r = 88.0, t = 1.5, max = 1.5}
+		_:
+			m.cast = {k = 'slam', x = tg.x, y = tg.y, r = 52.0, t = 1.2, max = 1.2}
+	text(m.x, m.y - 70, '!', '#ff6a88', 22)
+	Sfx.play(330, .3, 'square', 520, .06)
+
+## is the point inside what this cast will hit?
+func _cast_hits(c: Dictionary, x: float, y: float) -> bool:
+	if c.k == 'charge':
+		var dx: float = x - c.x; var dy: float = y - c.y
+		var a: float = dx * c.ux + dy * c.uy
+		var b: float = absf(dx * c.uy - dy * c.ux)
+		return a > -10 and a < c.len + 10 and b < c.w + 6
+	return Vector2(x - c.x, y - c.y).length() < c.r
+
+func _cast_land(m: Dictionary) -> void:
+	var c: Dictionary = m.cast
+	var mult := 2.2
+	shake = .6
+	Sfx.play(90, .5, 'sawtooth', 40, .12)
+	match c.k:
+		'charge':
+			mult = 1.8
+			var at := Vector2(m.x, m.y)
+			for s in range(1, 13): # rush as far down the lane as the ground allows
+				var q := Vector2(c.x + c.ux * c.len * s / 12.0, c.y + c.uy * c.len * s / 12.0)
+				if nav.solid_at(q.x, q.y):
+					break
+				at = q
+				burst(q.x, q.y, '#ff5a8a', 3, 90)
+			m.x = at.x; m.y = at.y
+			m.stun = .8 # out of breath: the moment to strike back
+			ring(at.x, at.y, 36, '#ff3b6b', .4)
+		'nova':
+			mult = 2.0
+			ring(c.x, c.y, c.r, '#ff3b6b', .6)
+			ring(c.x, c.y, c.r * .6, '#ffb0c0', .5)
+			burst(c.x, c.y, '#ff5a8a', 50, 200)
+		_:
+			ring(c.x, c.y, c.r, '#ff3b6b', .5)
+			burst(c.x, c.y, '#ff5a8a', 40, 170)
+	for hh in fielded():
+		if _cast_hits(c, hh.x, hh.y):
+			hurt_hero(m.atk * mult, hh)
+
+## when the player lets the game play (ออโต้), the hero rolls out of a warning in the last moment
+func _auto_dodge() -> void:
+	if H.roll > 0 or H.roll_cd > 0:
+		return
+	for m in M:
+		var c = m.cast
+		if m.dead or c == null or c.t > .34 or c.t < .06 or not _cast_hits(c, H.x, H.y):
+			continue
+		var dir := Vector2(H.x - c.x, H.y - c.y)
+		if c.k == 'charge': # sideways out of the lane
+			dir = Vector2(-c.uy, c.ux) * (1.0 if (H.x - c.x) * -c.uy + (H.y - c.y) * c.ux >= 0 else -1.0)
+		dodge(dir.normalized() if dir.length() > .5 else Vector2(H.face, 0))
+		return
+
 func monster_step(m: Dictionary, dt: float) -> void:
 	var d: Dictionary = Data.MT[m.type]
 	var tg = nearest_hero(m)
@@ -1274,19 +1405,22 @@ func monster_step(m: Dictionary, dt: float) -> void:
 		if m.cast != null:
 			m.cast.t -= dt
 			if m.cast.t <= 0:
-				ring(m.cast.x, m.cast.y, 52, '#ff3b6b', .5)
-				burst(m.cast.x, m.cast.y, '#ff5a8a', 40, 170)
-				shake = .6
-				Sfx.play(90, .5, 'sawtooth', 40, .12)
-				for hh in fielded():
-					if dist(hh, m.cast) < 52:
-						hurt_hero(m.atk * 2.2, hh)
+				_cast_land(m)
 				m.cast = null
 			return
-		if m.slam <= 0 and h < 105:
-			m.slam = 6.0
-			m.cast = {x = tg.x, y = tg.y, t = 1.2}
-			return
+		if m.type == 'boss' and not m.get('rage', false) and m.hp < m.max * .5:
+			m.rage = true
+			ring(m.x, m.y, 60, '#ff3b6b', .8)
+			toast('👑 พญาวานรโกรธจัด! ระวังคลื่นกระแทก', '#ff6a88')
+		if m.slam <= 0 and tg != null:
+			var opts: Array = []
+			if h < 105: opts.append('slam')
+			if m.type == 'boss':
+				if h > 60 and h < 300: opts.append('charge')
+				if m.get('rage', false) and h < 140: opts.append('nova')
+			if not opts.is_empty():
+				_cast_start(m, tg, opts.pick_random())
+				return
 	if h < (400 if m.type == 'boss' else 62 if m.elite else 44):
 		m.aggro = true
 	if tg == null or (h > 200 and m.type != 'boss'):

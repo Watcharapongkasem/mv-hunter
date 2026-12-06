@@ -946,8 +946,19 @@ func find_item(id: int):
 func is_eq(it) -> bool:
 	return C.eq[it.s] != null and C.eq[it.s].id == it.id
 
+## still wanted by the party: it beats what some hero wears, and no more than as many stronger pieces
+## of its slot sit in the bag as there are heroes it would upgrade (each hero wears only one).
+## "better than someone" alone is too wide: one hero in starter gear makes every spare piece look needed.
+func is_needed(it) -> bool:
+	var heroes: int = S.heroes.values().filter(func(h): return as_hero(h, func(): return is_better(it))).size()
+	if heroes == 0:
+		return false
+	var p: float = power(it)
+	var ahead: int = S.bag.filter(func(o): return o.s == it.s and o.id != it.id and (power(o) > p or (power(o) == p and o.id < it.id))).size()
+	return ahead < heroes
+
 func keep(it) -> bool:
-	return it.plus > 0 or is_better_any(it)
+	return it.plus > 0 or is_needed(it)
 
 func equip(id: int) -> void:
 	for i in S.bag.size():
@@ -1002,7 +1013,7 @@ func salv_ids(ids: Array) -> void:
 func salv_all() -> void:
 	var ids = []
 	for it in S.bag:
-		if it.r < 2 and not it.plus and not is_better_any(it):
+		if it.r < 2 and not keep(it):
 			ids.append(it.id)
 	salv_ids(ids)
 

@@ -471,15 +471,26 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 	p.translate(0, -bob)
 	p.scale(cos(H.spin * 32) if H.spin > 0 else H.face, 1)
 	var hfi = int(fposmod(T, TAU) / TAU * HERO_FRAMES)
-	var sw: float = 1 - H.swing / .22 if H.swing > 0 else 0.0
+	var sw: float = 1 - H.swing / SWING_T if H.swing > 0 else 0.0
+	var rolling: bool = H.get('roll', 0.0) > 0
+	if rolling: # tumbling: the whole body turns once round its middle, low to the ground
+		var u: float = 1 - H.roll / ROLL_T
+		p.translate(0, -13 - sin(u * PI) * 4)
+		p.rotate(u * TAU)
+		p.scale(1.0, .84)
+		p.translate(0, 13)
+	elif H.swing > 0: # the whole body takes the blow: draw back, step in and lean, then settle
+		var pose := _strike_pose(sw)
+		p.translate(pose.x, 0)
+		p.rotate(pose.y)
+		p.scale(1.0 - pose.z * .6, 1.0 + pose.z)
 	var full := _full_key(S.eq.a)
 	var gripping: bool = full != '' and H.swing <= 0 and _can_grip(w, job)
 	if full != '':
-		p.translate(sin(sw * PI) * 1.8, 0) # lean into the blow
 		body(p, S.eq.a, T, H.moving, false, S.eq.h, S.eq.g, S.eq.f, job, gripping)
 	else:
 		p.replay(_hero_body(p, S.eq, H.moving, hfi))
-	var ang: float = -2 + sw * 3.2 if H.swing > 0 else (FULL[full].rest if gripping else -.75)
+	var ang: float = _blade_angle(sw) if H.swing > 0 else (FULL[full].rest if gripping else -.75)
 	var held := _full_hand(full) if full != '' else Vector2(7, -15)
 	p.save()
 	p.translate(held.x, held.y)
@@ -499,14 +510,14 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 		if named:
 			_hero_label(p, S, w, pt, job)
 		return
-	if H.swing > 0:
+	if H.swing > 0 and sw > .22: # the trail only shows once the blade is really moving
 		var R: float = 24 + w.r * 3 + pt * 2
 		var a0 = p.alpha
-		p.alpha = a0 * .75
-		p.arc(0, 0, R, -2, ang, wc, 6 + pt * 2.5)
-		p.arc(0, 0, R, -2, ang, '#fff', 2)
+		p.alpha = a0 * .75 * clampf((1 - sw) * 2.2, 0, 1)
+		p.arc(0, 0, R, -2.4, ang, wc, 6 + pt * 2.5)
+		p.arc(0, 0, R, -2.4, ang, '#fff', 2)
 		if pt >= 3:
-			p.arc(0, 0, R + 8, -1.8, ang, '#ff6a1f' if pt == 4 else '#ff5ad0', 3)
+			p.arc(0, 0, R + 8, -2.2, ang, '#ff6a1f' if pt == 4 else '#ff5ad0', 3)
 		p.alpha = a0
 	p.rotate(ang)
 	_held_weapon(p, w, T, job, S.eq.g, full, gripping)
@@ -515,6 +526,31 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 	p.restore()
 	if named:
 		_hero_label(p, S, w, pt, job)
+
+const SWING_T := .3 # seconds a hero's blow is shown (world.gd sets H.swing to this)
+const ROLL_T := .38 # seconds of a dodge roll (the hero cannot be hit while it lasts)
+
+static func _ease_out(k: float) -> float:
+	return 1 - pow(1 - clampf(k, 0, 1), 3)
+
+## the body through one blow, sw 0..1: x = step, y = lean (radians, about the feet), z = stretch
+static func _strike_pose(sw: float) -> Vector3:
+	if sw < .2: # wind-up: pull back and crouch
+		var k := _ease_out(sw / .2)
+		return Vector3(-2.2 * k, -.14 * k, -.05 * k)
+	if sw < .55: # strike: lunge in, lean over the front foot
+		var k := _ease_out((sw - .2) / .35)
+		return Vector3(lerpf(-2.2, 6.5, k), lerpf(-.14, .24, k), lerpf(-.05, .06, k))
+	var k := (sw - .55) / .45 # recover
+	return Vector3(lerpf(6.5, 0.0, k), lerpf(.24, 0.0, k), lerpf(.06, 0.0, k))
+
+## the blade's angle through the same blow: back over the shoulder, a fast cut, a short follow-through
+static func _blade_angle(sw: float) -> float:
+	if sw < .2:
+		return lerpf(-2.0, -2.7, _ease_out(sw / .2))
+	if sw < .55:
+		return lerpf(-2.7, 1.3, _ease_out((sw - .2) / .35))
+	return lerpf(1.3, 1.15, (sw - .55) / .45)
 
 ## the weapon and the hand holding it, outlined like the body (rebuilt every frame: only the hero).
 ## A picture hero already has its fist: _full_fist lays it over the grip afterwards.
