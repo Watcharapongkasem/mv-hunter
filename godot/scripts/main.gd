@@ -139,7 +139,7 @@ func _zone_boss_test() -> void:
 			var b = zb[0]
 			b.x = W.H.x + 60; b.y = W.H.y; b.aggro = true
 			b.slam = 0.0; b.call = 0.0
-			if DisplayServer.get_name() != 'headless' and z in [Data.TANGKUAN, Data.MERMAID]: # a look at the painted boss, mid swing
+			if DisplayServer.get_name() != 'headless' and z in [1, Data.TANGKUAN, Data.MERMAID]: # a look at the painted boss, mid swing
 				b.lunge = Art.ATK_T * .5
 				await get_tree().create_timer(.15).timeout
 				get_viewport().get_texture().get_image().save_png('user://boss_%d.png' % z)
