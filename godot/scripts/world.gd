@@ -1,6 +1,6 @@
 extends Node
 ## Autoload "W": the party, monsters, drops, skills, zones and buildings.
-## All four heroes play at once. H is the hero being worked on (and G.C its data):
+## All four heroes play at once (or one at a time, see SOLO). H is the hero being worked on (and G.C its data):
 ## the selected hero, except while the simulation steps through the party (see use).
 ## Ported from js/06-world.js, 07-buildings.js, 09-combat.js
 
@@ -36,6 +36,10 @@ var perf = {}
 func perf_add(k: String, us: int) -> void:
 	perf[k] = perf.get(k, 0) + us
 
+## only the selected hero is out on the field; the others rest and take its place when it falls.
+## false = all four fight together again
+const SOLO := true
+var swap_due = false # the hero out on the field just fell
 ## four heroes share the fighting, so monsters get more health
 const PARTY_HP := 2.0
 const PARTY_BOSS_HP := 3.0
@@ -61,8 +65,19 @@ func use(h: Dictionary) -> void:
 	H = h
 	G.C = h.c
 
+## the heroes out on the field
+func fielded() -> Array:
+	return [party[lead]] if SOLO else party
+
 ## pick the hero you steer and manage
 func select(i: int) -> void:
+	if SOLO and i != lead: # it steps out where the other one stood
+		var old: Dictionary = party[lead]
+		var new: Dictionary = party[i]
+		new.x = old.x; new.y = old.y; new.face = old.face
+		new.chase = null; new.chain = null
+		new.erase('path')
+		old.chain = null
 	lead = i
 	G.S.lead = Data.JOB_ORDER[i]
 	use(party[i])
@@ -70,7 +85,7 @@ func select(i: int) -> void:
 
 ## the hero in front: the selected one, or the next one standing if it is down
 func front() -> Dictionary:
-	if party[lead].down <= 0:
+	if SOLO or party[lead].down <= 0:
 		return party[lead]
 	for h in party:
 		if h.down <= 0:
@@ -83,7 +98,7 @@ func alive(h: Dictionary) -> bool:
 func nearest_hero(o):
 	var best = null
 	var bd = 1e9
-	for h in party:
+	for h in fielded():
 		if alive(h) and dist(h, o) < bd:
 			bd = dist(h, o); best = h
 	return best
@@ -133,6 +148,12 @@ func burst(x: float, y: float, c, n := 8, sp := 80.0) -> void:
 		var a = randf_range(0, TAU); var v = randf_range(15, sp)
 		FX.append({k = 'p', x = x, y = y, vx = cos(a) * v, vy = sin(a) * v - 25, t = randf_range(.25, .7), c = c, s = randf_range(.8, 1.8)})
 
+## one of the swordsman's effects (see SkillFx); it starts after delay seconds
+func sk(id: String, x: float, y: float, t: float, more := {}, delay := 0.0) -> void:
+	var f = {k = 'sk', id = id, x = x, y = y, t = t + delay, max = t}
+	f.merge(more)
+	FX.append(f)
+
 func ring(x: float, y: float, r: float, c, t := .4) -> void:
 	FX.append({k = 'r', x = x, y = y, r = r, c = c, t = t, max = t})
 
@@ -158,7 +179,8 @@ func spawn(type: String, lv: int, at = null, elite := false) -> Dictionary:
 		wait = randf_range(.3, 1), flash = 0.0, stun = 0.0, ice = 0.0, ph = randf_range(0, 9), face = 1, aggro = false,
 		slam = 0.0, cast = null, call = 12.0, lunge = 0.0, moving = false, dead = false, warden = '', skip = 0.0,
 		g = 0 if type == 'boss' else Data.mgrade(lv)}
-	m.hp = round(m.hp * (PARTY_BOSS_HP if type == 'boss' else PARTY_HP))
+	if not SOLO:
+		m.hp = round(m.hp * (PARTY_BOSS_HP if type == 'boss' else PARTY_HP))
 	m.max = m.hp
 	Art.queue_monster(type, m.v, m.g)
 	M.append(m)
@@ -559,6 +581,7 @@ func _hurt(d: float) -> void:
 			toast('ปาร์ตี้ล้มหมด! เสีย 🪙%d กำลังฟื้น' % lost, '#ff9a9a')
 		else:
 			toast('%s ล้ม! ฟื้นใน %d วิ' % [G.title(), REVIVE], '#ff9a9a')
+			swap_due = SOLO and is_same(H, party[lead])
 
 ## damage everything in a straight line from the hero toward t; returns the direction
 func _line_hit(t: Dictionary, near: Array, length: float, width: float, mult: float, stun := 0.0) -> Vector2:
@@ -628,7 +651,11 @@ func _cast(i: int) -> bool:
 				if job == 'mage' and not near.any(func(m): return dist(m, H) < r):
 					return false
 				H.spin = .4 if job != 'mage' else 0.0
-				ring(H.x, H.y, r, col)
+				if job == 'sword':
+					sk('spin', H.x, H.y, .45, {r = r + 6})
+					shake = .2
+				else:
+					ring(H.x, H.y, r, col)
 				if job == 'mage':
 					ring(H.x, H.y, r * .6, '#ffffff', .5)
 					burst(H.x, H.y - 6, col, 30, 140)
@@ -664,7 +691,10 @@ func _cast(i: int) -> bool:
 					var n: float = max(dv.length(), 1)
 					var to = nav.free_near(t.x - dv.x / n * 9, t.y - dv.y / n * 9)
 					H.x = to.x; H.y = to.y; H.face = -1 if dv.x < 0 else 1
-					FX.append({k = 'l', a = from + Vector2(0, -14 * Data.K), b = to + Vector2(0, -14 * Data.K), t = .35, c = '#fff27a' if job == 'sword' else '#ffb03b'})
+					if job == 'sword':
+						sk('dash', t.x, t.y, .45, {ax = from.x, ay = from.y, r = 34.0})
+					else:
+						FX.append({k = 'l', a = from + Vector2(0, -14 * Data.K), b = to + Vector2(0, -14 * Data.K), t = .35, c = '#ffb03b'})
 					var area = 28.0 if job == 'sword' else 40.0
 					if job == 'axe':
 						ring(t.x, t.y, area, col, .45)
@@ -681,10 +711,15 @@ func _cast(i: int) -> bool:
 			if list.is_empty():
 				return false
 			var style = {sword = 'sword', axe = 'rock', bow = 'arrow', mage = 'meteor'}[job]
+			var fall = Art.falling_sword(G.C.eq.w) if style == 'sword' else {}
 			var mult = 4.0 if job == 'mage' else 3.8
 			for j in list.size():
 				var m: Dictionary = list[j]
-				if style != 'rock':
+				if style == 'sword':
+					var wait: float = minf(.35, j * .05)
+					sk('rainfall', m.x, m.y, 1.3, fall.merged({size = 1.5 if big(m) else 1.2}), wait)
+					sk('impact', m.x, m.y, 1.0, {r = 20.0}, wait + .3)
+				elif style != 'rock':
 					FX.append({k = 'sword', style = style, x = m.x, y = m.y, t = .5 + j * .03})
 				else:
 					burst(m.x, m.y, '#a07850', 8, 90)
@@ -693,7 +728,15 @@ func _cast(i: int) -> bool:
 				for j in 8:
 					var a = j * TAU / 8
 					FX.append({k = 'l', a = Vector2(H.x, H.y), b = Vector2(H.x + cos(a) * r, H.y + sin(a) * r * .72), t = .45, c = '#c9864a'})
-			ring(H.x, H.y, r, col, .6)
+			if job == 'sword':
+				sk('circle', H.x, H.y, 1.8, {r = r})
+				sk('flash', H.x, H.y, .5, {r = 70.0, c = '#a98bff'})
+				for j in 5: # a few more swords around the circle
+					var a = j * 2.399
+					var d = r * (.3 + .7 * fmod(j * .31, 1.0))
+					sk('rainfall', H.x + cos(a) * d, H.y + sin(a) * d * .72, 1.2, fall.merged({size = 1.0}), .08 + j * .07)
+			else:
+				ring(H.x, H.y, r, col, .6)
 			shake = .5
 			Sfx.play(1200 if job != 'axe' else 90, .8, 'sawtooth', 80, .1)
 		3:
@@ -702,6 +745,9 @@ func _cast(i: int) -> bool:
 			var u = _line_hit(near[0], near, 140, 20, {sword = 3.2, axe = 3.4, bow = 3.2, mage = 3.4}[job] * B)
 			H.swing = .22
 			FX.append({k = 'wave', job = job, x = H.x, y = H.y - 6, ux = u.x, uy = u.y, t = .4})
+			if job == 'sword':
+				sk('scorch', H.x, H.y, 1.2, {ux = u.x, uy = u.y})
+				sk('flash', H.x, H.y, .35, {r = 50.0, c = '#ff7a1f'})
 			shake = .3
 			Sfx.play(180, .45, 'sawtooth', 700, .09)
 		4:
@@ -709,8 +755,13 @@ func _cast(i: int) -> bool:
 			var list = near.filter(func(m): return dist(m, H) < r)
 			if list.is_empty():
 				return false
-			ring(H.x, H.y, r, '#bff4ff', .6)
-			burst(H.x, H.y - 6, '#e8fcff', 50 if job != 'mage' else 80, 160 if job != 'mage' else 200)
+			if job == 'sword':
+				sk('frost', H.x, H.y, 1.3, {r = r})
+				sk('snow', H.x, H.y, .9, {r = r * 1.15})
+				shake = .25
+			if job != 'sword':
+				ring(H.x, H.y, r, '#bff4ff', .6)
+				burst(H.x, H.y - 6, '#e8fcff', 50 if job != 'mage' else 80, 160 if job != 'mage' else 200)
 			for m in list:
 				if not big(m):
 					m.stun = 2 + l * .15
@@ -727,15 +778,22 @@ func _cast(i: int) -> bool:
 			var v = int(round(s.hp * (.18 + l * .02)))
 			H.hp = min(s.hp, H.hp + v)
 			text(H.x, H.y - 24, '+%d' % v, '#7dff9a', 16)
-			ring(H.x, H.y, 30, {sword = '#8ff4ff', axe = '#d9d9d9', bow = '#b6ff6a', mage = '#c79bff'}[job], .6)
+			if job == 'sword':
+				sk('bubble', H.x, H.y, .5)
+			if job != 'sword':
+				ring(H.x, H.y, 30, {axe = '#d9d9d9', bow = '#b6ff6a', mage = '#c79bff'}[job], .6)
 			Sfx.play(350, .6, 'sine', 900, .1)
 		6:
 			if near.is_empty() or dist(near[0], H) > (130.0 if job == 'bow' or job == 'mage' else 90.0):
 				return false
 			H.rage = 9.0 * lasts
 			H.rageAtk = .35 + l * .05
-			ring(H.x, H.y, 55, {sword = '#ff5a3d', axe = '#ff3b1f', bow = '#ffe45c', mage = '#ff7ae0'}[job], .6)
-			burst(H.x, H.y - 8, {sword = '#ff7a3d', axe = '#ff5a2a', bow = '#fff27a', mage = '#e9a0ff'}[job], 40, 150)
+			if job == 'sword':
+				sk('roar', H.x, H.y, .65, {r = 95.0})
+				sk('impact', H.x, H.y, .9, {r = 40.0})
+			if job != 'sword':
+				ring(H.x, H.y, 55, {axe = '#ff3b1f', bow = '#ffe45c', mage = '#ff7ae0'}[job], .6)
+				burst(H.x, H.y - 8, {axe = '#ff5a2a', bow = '#fff27a', mage = '#e9a0ff'}[job], 40, 150)
 			shake = .4
 			Sfx.play(120, .6, 'sawtooth', 420, .12)
 		7:
@@ -753,9 +811,15 @@ func _cast(i: int) -> bool:
 			H.buff[i] = G.buff_dur(i, l) * lasts
 			if bd.has('hp'):
 				H.hp += s.hp * G.buff_val(i, 'hp', l)
-			ring(H.x, H.y, 60, bd.c, .7)
-			ring(H.x, H.y, 30, '#ffffff', .5)
-			burst(H.x, H.y - 10, bd.c, 40, 150)
+			if job == 'sword':
+				if i == 8:
+					sk('focus', H.x, H.y, 1.0, {})
+				else:
+					sk('knight', H.x, H.y, 1.2)
+			if job != 'sword':
+				ring(H.x, H.y, 60, bd.c, .7)
+				ring(H.x, H.y, 30, '#ffffff', .5)
+				burst(H.x, H.y - 10, bd.c, 40, 150)
 			text(H.x, H.y - 60 * Data.K, bd.ic + ' ' + bd.n, bd.c, 15)
 			shake = .3
 			Sfx.play(300, .7, 'triangle', 1100, .1)
@@ -820,7 +884,10 @@ func skill_effects(dt: float) -> void:
 		var to = nav.free_near(m.x + (10 if c.n % 2 else -10), m.y + 2)
 		H.x = to.x; H.y = to.y
 		H.erase('path')
-		FX.append({k = 'l', a = from + Vector2(0, -7), b = to + Vector2(0, -7), t = .3, c = '#b98cff' if job == 'sword' else '#ffb03b'})
+		if job == 'sword':
+			sk('shade', from.x, from.y, .35, {bx = m.x, by = m.y, a = c.n * 2.4, face = -1 if m.x < from.x else 1})
+		else:
+			FX.append({k = 'l', a = from + Vector2(0, -7), b = to + Vector2(0, -7), t = .3, c = '#ffb03b'})
 		if job == 'axe':
 			ring(m.x, m.y, 22, '#ffb03b', .3)
 		Sfx.play(500 + c.n * 80, .08, 'square', 200, .05)
@@ -912,9 +979,22 @@ func update(dt: float) -> void:
 			if dead_t > 0:
 				break
 			use(party[k])
-			hero_step(dt, f)
+			if not SOLO or k == lead:
+				hero_step(dt, f)
+			elif H.down > 0: # resting heroes get back up too
+				H.down -= dt
+				if H.down <= 0:
+					H.hp = G.stats().hp * .5
+					H.mp = G.stats().mp * .5
 		use(party[lead])
-		_spread(dt)
+		if swap_due and dead_t <= 0:
+			swap_due = false
+			for k in party.size():
+				if party[k].down <= 0:
+					select(k)
+					break
+		if not SOLO:
+			_spread(dt)
 	for d in DR:
 		d.t += dt
 		if d.dead or dead_t > 0:
@@ -938,7 +1018,7 @@ func update(dt: float) -> void:
 		monster_step(m, dt)
 	for p in PR:
 		var tg: Dictionary = p.h
-		if not alive(tg):
+		if not alive(tg) or (SOLO and not is_same(tg, party[lead])):
 			p.dead = true
 			continue
 		var dx: float = tg.x - p.x; var dy: float = tg.y - 16 * Data.K - p.y
@@ -1162,7 +1242,7 @@ func monster_step(m: Dictionary, dt: float) -> void:
 				burst(m.cast.x, m.cast.y, '#ff5a8a', 40, 170)
 				shake = .6
 				Sfx.play(90, .5, 'sawtooth', 40, .12)
-				for hh in party:
+				for hh in fielded():
 					if dist(hh, m.cast) < 52:
 						hurt_hero(m.atk * 2.2, hh)
 				m.cast = null

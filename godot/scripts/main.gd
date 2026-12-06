@@ -21,10 +21,12 @@ func _ready() -> void:
 	add_child(world_map)
 	windows = _fx('windows')
 	ground = _fx('ground')
+	ground.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	actors = Node2D.new()
 	actors.y_sort_enabled = true
 	add_child(actors)
 	_make_xray()
+	_fx('solid').texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	glow = _fx('glow')
 	texts = _fx('text')
 	for i in Data.JOB_ORDER.size():

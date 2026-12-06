@@ -18,6 +18,8 @@ func setup(k: String, data := {}) -> void:
 
 func _src() -> Dictionary:
 	if kind == 'hero':
+		if W.SOLO and m.i != W.lead:
+			return {}
 		return W.party[m.i] if m.i < W.party.size() else {}
 	if kind == 'pet':
 		return W.pet if W.pet != null else {}

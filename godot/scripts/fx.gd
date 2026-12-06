@@ -1,7 +1,7 @@
 extends Node2D
-## Effects layers. "ground" sits under the actors, "glow" (additive blending) and "text" over them.
+## Effects layers. "ground" sits under the actors, "solid" (skill things), "glow" (additive blending) and "text" over them.
 
-var layer = 'glow' # ground | glow | text | windows
+var layer = 'glow' # ground | solid | glow | text | windows
 var p = Painter.new()
 
 func _ready() -> void:
@@ -19,6 +19,7 @@ func _draw() -> void:
 	p.begin(self)
 	match layer:
 		'ground': _ground()
+		'solid': _solid()
 		'glow': _glow()
 		'text': _text()
 		'windows': _windows()
@@ -52,12 +53,24 @@ func _ground() -> void:
 			p.oval(m.cast.x, m.cast.y, 52, 39, '#ff234f33')
 			p.oval(m.cast.x, m.cast.y, 52 * k, 39 * k, '#ff234f66')
 			p.ellipse_line(m.cast.x, m.cast.y, 52, 39, '#ff6a88', 2)
+	for f in W.FX:
+		if f.k == 'sk':
+			SkillFx.ground(p, f)
+	if W.H.c.job == 'sword' and W.H.down <= 0 and W.dead_t <= 0:
+		SkillFx.behind(p, W.H, T)
 	for d in W.DR:
 		var y: float = d.y - max(0, sin(min(1, d.t * 2.5) * 3.14)) * 13
 		p.oval(d.x, d.y + 1, 5, 2, '#0005')
 		p.save(); p.translate(d.x, y - 2); p.scale(.32, .32)
 		Art.gear(p, d.it, .35)
 		p.restore()
+
+func _solid() -> void:
+	for f in W.FX:
+		if f.k == 'sk':
+			SkillFx.solid(p, f)
+	if W.H.c.job == 'sword' and W.H.down <= 0 and W.dead_t <= 0:
+		SkillFx.circle(p, W.H, W.T, true)
 
 func _glow() -> void:
 	var T: float = W.T
@@ -73,6 +86,8 @@ func _glow() -> void:
 		p.oval(pr.x, pr.y, 1.5, 1.5, '#f4ffd0')
 	for f in W.FX:
 		match f.k:
+			'sk':
+				SkillFx.glow(p, f)
 			'l':
 				p.line([f.a, f.b], f.c, 14 * f.t)
 				p.line([f.a, f.b], '#fff', 1)
@@ -111,9 +126,8 @@ func _glow() -> void:
 						p.line([[f.x, f.y], [x, y]], '#ffe9b0', 4 * f.t * 2.5)
 						p.glow(x, y, 34, '#ff7a1f', 1)
 					_:
-						p.glow(x, y, 30, '#ff7a1f', .9)
-						p.arc(x - f.ux * 12, y - f.uy * 12, 20, a - 1.2, a + 1.2, '#ffd27a', 5)
-						p.line([[f.x, f.y], [x, y]], '#ff5a1f66', 9 * f.t * 2)
+						p.line([[f.x, f.y], [x, y]], '#ff5a1f44', 14 * f.t * 2)
+						SkillFx.fire_wave(p, x, y, f.ux, f.uy, W.T, f.t)
 			'sword':
 				if f.t < .5:
 					var y: float = f.y - 8 - max(0, f.t - .25) * 240
@@ -140,6 +154,9 @@ func _glow() -> void:
 				p.ellipse_line(f.x, f.y, r, r * .72, f.c, 3)
 				p.ellipse_line(f.x, f.y, r * .96, r * .69, '#ffffff', 1)
 				p.alpha = 1
+	var H: Dictionary = W.H
+	if H.c.job == 'sword' and H.down <= 0 and W.dead_t <= 0:
+		SkillFx.worn(p, H, T)
 	# particle cores in one batch (glows above are textures, so mixing them would split the batch)
 	for f in W.FX:
 		if f.k == 'p':

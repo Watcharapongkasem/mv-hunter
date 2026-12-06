@@ -448,13 +448,19 @@ static func hero(p: Painter, H: Dictionary, S: Dictionary, T: float, dead: bool,
 		p.rotate(-1.4)
 	var bf = H.get('buff', {})
 	for i in bf:
-		if bf[i] > 0:
+		if bf[i] > 0 and job != 'sword': # the swordsman's buffs are painted (SkillFx.behind)
 			var c: String = Data.JBUFF[job][i - 8].c
 			p.glow(0, -18, 30 + sin(T * 8 + i) * 3, c, .55)
 			p.ellipse_line(0, -2, 20 + fmod(T * 30, 10), 7, c, 1.2)
 	if H.rage > 0:
 		p.glow(0, -16, 34 + sin(T * 14) * 4, '#ff4a1f', .75)
-	if H.shield > 0:
+	if H.rage > 0 and job == 'sword': # flames rising round the feet
+		for i in 10:
+			var u := fm(T * 1.7 + i * .1)
+			var at := Vector2(sin(i * 2.4) * 15, -u * 34)
+			var s := 4.5 * (1 - u)
+			p.tri([at + Vector2(-s * .7, 0), at + Vector2(0, -s * 2.2), at + Vector2(s * .7, 0), at + Vector2(0, s * .7)], '#ffb03bcc' if i % 2 else '#ff4a1fcc')
+	if H.shield > 0 and job != 'sword': # the swordsman's shield is painted (SkillFx.worn)
 		p.ellipse_line(0, -19, 23, 28, '#8ff4ff', 2.5)
 		p.glow(0, -19, 34, '#6fe8ff', .4)
 	var bob = absf(sin(T * 13)) * 3 if H.moving else sin(T * 3)
@@ -637,6 +643,13 @@ static func _full_fist(p: Painter, key: String, gripping := false, gloves = null
 static func _weapon_pic(it: Dictionary, job: String) -> Texture2D:
 	var id = '%s_%d' % [job, int(it.id) % 3]
 	return _hpic('%s_m%d' % [id, Data.mat(it.lv)]) if GRIP.has(id) else null
+
+## how the sword in a hero's hand looks when copies of it fall from the sky: its picture, the tint
+## its rarity gives and the colour of its light
+static func falling_sword(w: Dictionary) -> Dictionary:
+	var pt = Data.tier(w.plus)
+	var c: String = Data.AURA[pt] if pt >= 2 else wcols(w)[1]
+	return {pic = _weapon_pic(w, 'sword'), tint = Color.WHITE.lerp(Color(Data.RAR[w.r].c), [0.0, .15, .25, .35][w.r]), c = Color(c)}
 
 ## along +x from the hand, as long as the code-drawn one
 static func _painted_weapon(p: Painter, it: Dictionary, t: float, job: String, tex: Texture2D, held := false, reach := 0.0) -> void:
