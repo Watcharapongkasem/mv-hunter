@@ -1747,11 +1747,11 @@ func open_map() -> void:
 		var prog = ('สถิติชั้น %d' % b) if d.floors == 999 else ('ผ่าน %d/%d ชั้น' % [b, d.floors])
 		item_row(('✅ ' if done else '') + d.n, 'Lv %d+ · %s · ◈ ดรอปชุด%s' % [d.lv, prog, Data.SETS[d.theme].n],[btn('🔒' if not o else 'ฟาร์มซ้ำ' if done else 'เข้า', func(): W.enter(i); close_sheet(), not o)])
 	para('🌳 กลางแจ้ง', 14, INK)
-	for i in 3:
+	for i in [0, 1, 2, Data.ABYSS]:
 		var z: Dictionary = Data.ZONES[i]
 		var lock: bool = G.plv() < z.need
 		var here: bool = i == W.zone and W.dun == null
-		item_row(z.n, z.lv + (' · ต้อง Lv %d' % z.need if lock else '') + (' · ◈ ดรอปชุดพญาวานร' if i == 2 else ''),[btn('อยู่ที่นี่' if here else '🔒' if lock else 'ไป', func(): W.travel(i); close_sheet(), lock or here)])
+		item_row(z.n, z.lv + (' · ต้อง Lv %d' % z.need if lock else '') + (' · ◈ ดรอปชุดพญาวานร' if i == 2 else '') + (' · 👑 มีจอมบอสเดินในโซน' if Data.ZBOSS.has(i) else ''),[btn('อยู่ที่นี่' if here else '🔒' if lock else 'ไป', func(): W.travel(i); close_sheet(), lock or here)])
 	item_row('🛒 ตลาดสวัสดิการ', 'ปลอดภัย · ร้านค้า ช่างตีบวก กาชา', [btn('อยู่ที่นี่' if W.in_market() else 'ไป', func(): W.to_market(); close_sheet(), W.in_market())])
 
 var map_action: Callable = func(): pass

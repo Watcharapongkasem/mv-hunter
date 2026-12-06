@@ -60,6 +60,7 @@ static func short_name(n: String) -> String:
 	return n.replace('อาคาร ', 'อ.').replace('หอสมุดเนตรแก้ว', 'หอสมุด').replace('หอคอยแก้วไร้สิ้นสุด', 'หอคอย')
 
 const BOSS_SPOT := Vector2(620, 345)
+const ABYSS_SPOT := Vector2(1380, 100) # the plaza after Lv 40
 
 func _gui_input(e: InputEvent) -> void:
 	var down = (e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT) or (e is InputEventScreenTouch and e.pressed)
@@ -77,6 +78,8 @@ func _gui_input(e: InputEvent) -> void:
 		best = ['zone', Data.MARKET]
 	if best == null and w.distance_to(BOSS_SPOT) < r:
 		best = ['zone', 2]
+	if best == null and w.distance_to(ABYSS_SPOT) < r:
+		best = ['zone', Data.ABYSS]
 	if best == null:
 		for i in 2:
 			var z: Array = Data.ZONES[i].get('map', Data.ZONES[i].rect)
@@ -143,6 +146,8 @@ func _draw_school(s: float) -> void:
 	var mon: bool = sel != null and sel[0] == 'zone' and sel[1] == Data.MARKET
 	_marker(Data.MARKET_SPOT, '🛒', 'ตลาด', false, mon, W.in_market(), '#12a150', s)
 	_marker(BOSS_SPOT, '👑', 'รังบอส', bl, bon, W.dun == null and W.zone == 2, '#d6204a', s)
+	var ab: bool = sel != null and sel[0] == 'zone' and sel[1] == Data.ABYSS
+	_marker(ABYSS_SPOT, '🌀', 'อเวจี', G.plv() < Data.ZONES[Data.ABYSS].need, ab, W.dun == null and W.zone == Data.ABYSS, '#7b4ae0', s)
 	# buildings you can enter
 	for i in Data.DUN.size():
 		var d: Dictionary = Data.DUN[i]

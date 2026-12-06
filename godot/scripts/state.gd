@@ -48,7 +48,7 @@ func fresh() -> Dictionary:
 	var books = {}
 	for k in Data.JOB_ORDER:
 		books[k + ':0'] = 1 # enough for each hero's first upgrade
-	return {gold = 100, stone = 3, books = books, pot = 10, mpot = 5, automp = false, bag = [], uid = 20, kills = 0, boss = 0, q = 0, auto = true, salv = 0, zone = 0, wins = 0, tk = 10,
+	return {gold = 100, stone = 3, books = books, pot = 10, mpot = 5, automp = false, bag = [], uid = 20, kills = 0, boss = 0, q = 0, auto = true, salv = 0, zone = 0, wins = 0, tk = 10, zboss = 0,
 		pets = {}, pet = null, pity = 0, dun = {}, back = 0, lead = 'sword', heroes = heroes}
 
 ## the party level: the highest hero. It opens zones and buildings.
@@ -228,7 +228,7 @@ func _hero(job: String, raw: Dictionary) -> Dictionary:
 
 ## the shared part of saved data, over the defaults
 func _shared(s: Dictionary, raw: Dictionary) -> void:
-	for k in ['gold', 'stone', 'pot', 'mpot', 'uid', 'kills', 'boss', 'q', 'salv', 'zone', 'wins', 'tk', 'pity', 'back']:
+	for k in ['gold', 'stone', 'pot', 'mpot', 'uid', 'kills', 'boss', 'q', 'salv', 'zone', 'wins', 'tk', 'pity', 'back', 'zboss']:
 		s[k] = int(raw.get(k, s[k]))
 	s.auto = raw.get('auto', s.auto)
 	s.automp = raw.get('automp', s.automp)
@@ -1109,6 +1109,7 @@ func quest_value(k: String) -> int:
 		'kill': return S.kills
 		'lv': return plv()
 		'boss': return S.boss
+		'zboss': return S.zboss
 		'dun': return cleared_count()
 	var m = 0
 	var items: Array = S.bag.duplicate()

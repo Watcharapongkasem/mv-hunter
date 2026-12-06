@@ -188,6 +188,37 @@ func spawn(type: String, lv: int, at = null, elite := false) -> Dictionary:
 	spawned.emit(m)
 	return m
 
+## zones with a walking boss (Data.ZBOSS): seconds until the next one comes, per zone
+var zb_t := {}
+
+func is_zb(m) -> bool:
+	return m.get('zb', false)
+
+## a boss that attacks like the nest boss: warnings, charge, shockwave when enraged
+func heavy(m) -> bool:
+	return m.type == 'boss' or is_zb(m)
+
+func _zone_boss_step(dt: float) -> void:
+	if dun != null or not Data.ZBOSS.has(zone) or dead_t > 0:
+		return
+	if M.any(func(m): return not m.dead and is_zb(m)):
+		return
+	zb_t[zone] = float(zb_t.get(zone, 25.0)) - dt
+	if zb_t[zone] > 0:
+		return
+	var b: Dictionary = Data.ZBOSS[zone]
+	var m = spawn(b.type, b.lv, spot(zone, 160))
+	m.warden = b.n
+	m.zb = true
+	m.hp = float(b.hp) * (1.0 if SOLO else PARTY_BOSS_HP); m.max = m.hp
+	m.atk = b.atk
+	m.slam = 3.0
+	m.aggro = false
+	toast('👑 %s ปรากฏตัว!' % b.n, '#ff8ad8')
+	Sfx.cue('boss_spawn', 80, 1.2, 'sawtooth', 45, .12)
+	shake = .5
+	zb_t[zone] = 90.0
+
 func clear_monsters() -> void:
 	for m in M:
 		m.dead = true
@@ -199,7 +230,10 @@ func populate() -> void:
 	while alive < z.count:
 		var lo: int = max(z.min, min(z.max - 1, G.plv() - 1))
 		var lv = int(round(randf_range(lo, min(z.max, lo + 2))))
-		spawn(z.types.pick_random(), lv, null, randf() < .06)
+		var m = spawn(z.types.pick_random(), lv, null, randf() < z.get('elite', .06))
+		if z.has('mul'):
+			m.hp = round(m.hp * z.mul[0]); m.max = m.hp
+			m.atk *= z.mul[1]
 		alive += 1
 
 func outdoors() -> void:
@@ -238,7 +272,7 @@ func music_track() -> String:
 		return 'dungeon_boss' if dun.get('last', false) else 'dungeon'
 	if zone == Data.MARKET:
 		return 'market'
-	return 'zone%d' % zone
+	return 'zone%d' % (1 if zone == Data.ABYSS else zone)
 
 func travel(z: int) -> void:
 	if G.plv() < Data.ZONES[z].need:
@@ -475,6 +509,17 @@ func kill(m: Dictionary) -> void:
 		toast('🏆 ชนะพญาวานรแก้ว!', '#ffd83d')
 		boss_t = 45
 		Sfx.play(500, 1.2, 'triangle', 1500, .12)
+	elif is_zb(m):
+		var ab: bool = zone == Data.ABYSS
+		S.zboss += 1
+		S.tk += 2; S.stone += 3 + (3 if ab else 0)
+		shake = 1
+		give_books(m, 4 + (4 if ab else 0))
+		for i in 2:
+			var set_k: String = Data.DUN[randi() % Data.DUN.size()].theme if ab and i == 0 else ''
+			drop(m, G.make_item(m.lv, 3 if randf() < (.3 if ab else .2) else 2, set_k))
+		toast('🏆 ปราบ %s แล้ว! ตัวต่อไปมาใน 90 วิ' % m.warden, '#ffd83d')
+		Sfx.play(500, 1, 'triangle', 1500, .12)
 	elif m.warden:
 		shake = .8
 		give_books(m, 5)
@@ -488,10 +533,13 @@ func kill(m: Dictionary) -> void:
 		if randf() < (.1 if m.elite else .01):
 			S.mpot += 1
 			text(m.x, m.y - 70 * Data.K, '💧+1', '#8fd0ff')
-		if randf() < (.25 if m.elite else .025):
+		var abyss: bool = dun == null and zone == Data.ABYSS
+		if randf() < (.25 if m.elite else .06 if abyss else .025):
 			var r = null
 			if m.elite:
 				r = 3 if randf() < .06 else 2 if randf() < .4 else 1
+			elif abyss:
+				r = 3 if randf() < .03 else 2 if randf() < .2 else 1
 			var set_k = ''
 			if dun != null and randf() < (.3 if m.elite else .12):
 				set_k = Data.DUN[dun.i].theme
@@ -1114,8 +1162,9 @@ func update(dt: float) -> void:
 	if dun != null and not dun.clear and M.is_empty() and dead_t <= 0:
 		floor_clear()
 	pet_step(dt)
-	if zone < 2 and randf() < dt * 1.1:
+	if dun == null and (zone < 2 or zone == Data.ABYSS) and randf() < dt * 1.1:
 		populate()
+	_zone_boss_step(dt)
 	if zone == 2 and boss == null:
 		boss_t -= dt
 		if boss_t <= 0 and dead_t <= 0:
@@ -1395,7 +1444,14 @@ func monster_step(m: Dictionary, dt: float) -> void:
 		return
 	if big(m):
 		m.call -= dt
-		if m.call <= 0 and not m.warden:
+		if m.call <= 0 and is_zb(m):
+			m.call = 16.0
+			var zb: Dictionary = Data.ZBOSS[zone]
+			for i in 2:
+				var minion = spawn(zb.minion, zb.mlv, nav.free_near(m.x + randf_range(-70, 70), m.y + randf_range(-40, 40)))
+				minion.aggro = true
+			toast('%s เรียกสมุน!' % m.warden, '#ff8ad8')
+		elif m.call <= 0 and not m.warden:
 			m.call = 16.0
 			for i in 2:
 				var minion = spawn('monkey', 6, nav.free_near(m.x + randf_range(-70, 70), m.y + randf_range(-40, 40)))
@@ -1408,22 +1464,22 @@ func monster_step(m: Dictionary, dt: float) -> void:
 				_cast_land(m)
 				m.cast = null
 			return
-		if m.type == 'boss' and not m.get('rage', false) and m.hp < m.max * .5:
+		if heavy(m) and not m.get('rage', false) and m.hp < m.max * .5:
 			m.rage = true
 			ring(m.x, m.y, 60, '#ff3b6b', .8)
-			toast('👑 พญาวานรโกรธจัด! ระวังคลื่นกระแทก', '#ff6a88')
+			toast('👑 %s โกรธจัด! ระวังคลื่นกระแทก' % (m.warden if is_zb(m) else 'พญาวานร'), '#ff6a88')
 		if m.slam <= 0 and tg != null:
 			var opts: Array = []
 			if h < 105: opts.append('slam')
-			if m.type == 'boss':
+			if heavy(m):
 				if h > 60 and h < 300: opts.append('charge')
 				if m.get('rage', false) and h < 140: opts.append('nova')
 			if not opts.is_empty():
 				_cast_start(m, tg, opts.pick_random())
 				return
-	if h < (400 if m.type == 'boss' else 62 if m.elite else 44):
+	if h < (400 if heavy(m) else 62 if m.elite else 44):
 		m.aggro = true
-	if tg == null or (h > 200 and m.type != 'boss'):
+	if tg == null or (h > 200 and not heavy(m)):
 		m.aggro = false
 	var flyer: bool = d.fly and dun == null
 	if m.aggro:

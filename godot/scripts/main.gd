@@ -1,7 +1,7 @@
 extends Node2D
 ## Builds the scene: map, glow layers, Y-sorted actors, lighting, camera and the UI.
 
-const ZONE_TINT := [Color(0.9, 0.91, 0.96), Color(0.86, 0.84, 0.94), Color(0.95, 0.9, 0.96), Color(0.86, 0.86, 1.0), Color(1.0, 0.96, 0.9)]
+const ZONE_TINT := [Color(0.9, 0.91, 0.96), Color(0.86, 0.84, 0.94), Color(0.95, 0.9, 0.96), Color(0.86, 0.86, 1.0), Color(1.0, 0.96, 0.9), Color(0.78, 0.74, 0.96)]
 
 var world_map: WorldMap
 var windows: Node2D
@@ -57,6 +57,8 @@ func _ready() -> void:
 	ui.menu()
 	if '--test' in OS.get_cmdline_user_args():
 		_self_test()
+	if '--zbtest' in OS.get_cmdline_user_args():
+		_zone_boss_test()
 	var q = str(JavaScriptBridge.eval('location.search')) if OS.has_feature('web') else ''
 	# measuring switches, e.g. index.html?perftest&nolight
 	if q.contains('nolight'): light.visible = false
@@ -115,7 +117,41 @@ func _perf_test() -> void:
 	if not OS.has_feature('web'):
 		get_tree().quit()
 
-## smoke test: godot --path . -- --test  (plays a little, opens every menu, saves screenshots to user://)
+## zone bosses and the post-Lv-40 plaza: godot --headless --path . -- --zbtest
+func _zone_boss_test() -> void:
+	G.no_save = true
+	await get_tree().create_timer(.3).timeout
+	ui._start(true)
+	for h in G.S.heroes.values():
+		h.lv = 45
+	for z in [1, Data.ABYSS]:
+		W.travel(z)
+		W.zb_t[z] = 0.0
+		for i in 30:
+			W.update(.1)
+		var zb = W.M.filter(func(m): return W.is_zb(m))
+		var lvs = W.M.filter(func(m): return not W.is_zb(m)).map(func(m): return m.lv)
+		print('zone ', z, ': zone boss=', zb.size(), ' hp=', zb[0].hp if zb.size() else 0, ' mon lv ', lvs.min() if lvs.size() else '-', '..', lvs.max() if lvs.size() else '-', ' count=', lvs.size())
+		if zb.size():
+			var b = zb[0]
+			b.x = W.H.x + 60; b.y = W.H.y; b.aggro = true
+			b.slam = 0.0; b.call = 0.0
+			for i in 60:
+				for h in W.party:
+					h.hp = 99999.0 # an ungeared test hero would be knocked out
+				W.update(.1)
+			print('  casts/minions: monsters now ', W.M.size(), ' boss cast=', b.cast != null, ' hero hp ', W.H.hp)
+			var q0 = G.S.zboss
+			var g0 = G.S.gold
+			W.dmg_mon(b, 1.0)
+			print('  before kill: dead=', b.dead, ' hp=', b.hp, '/', b.max, ' atk=', b.atk, ' hero down=', W.H.down, ' dead_t=', W.dead_t)
+			b.hp = 1; W.dmg_mon(b, 5.0)
+			print('  after: dead=', b.dead, ' hp=', b.hp)
+			print('  killed: zboss ', q0, ' -> ', G.S.zboss, ' gold +', G.S.gold - g0, ' drops=', W.DR.size())
+	print('quest list ok: ', Data.QUEST.size(), ' q=', G.S.q)
+	get_tree().quit()
+
+## smoke test: godot --path . -- --test (plays a little, opens every menu, saves screenshots to user://)
 func _self_test() -> void:
 	G.no_save = true
 	var shot := func(n: String):

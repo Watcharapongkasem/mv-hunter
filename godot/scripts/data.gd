@@ -59,7 +59,17 @@ const ZONES := [
 	{n='รังพญาวานร', lv='บอส Lv 10', rect=[150,190,540,330], map=[400,285,730,425], start=[300,265], types=[], min=10, max=10, count=0, need=7},
 	{n='ในอาคาร', lv='', rect=[504,184,1030,488], start=[524,328], types=[], min=1, max=99, count=0, need=99},
 	{n='ตลาดสวัสดิการ', lv='ปลอดภัย', rect=[60,190,600,360], map=[800,256,872,308], start=[336,250], types=[], min=1, max=1, count=0, need=1},
+	# after Lv 40: the plaza again, but the monsters grow with the party level and hit much harder (hp x3, attack x3)
+	{n='ลานอเวจี', lv='Lv 40+ · มอนโตตามเลเวล', rect=[150,100,450,320], start=[310,210], types=['knight','imp','golem','ghost','eye','spider'], min=40, max=99, count=30, need=40,
+		mul=[3.0, 3.0], elite=.15, ab=true},
 ]
+const ABYSS := 5 # index in ZONES
+## a boss that walks the grounds of a zone (ZONES index -> spec); a new one comes 90 s after it falls.
+## type = which monster it is drawn as, hp/atk are set outright, minion = the pair it calls every 16 s
+const ZBOSS := {
+	1: {n='จอมเกราะหินแห่งลานตึก', type='lizard', lv=12, hp=9000, atk=70.0, minion='crab', mlv=8},
+	5: {n='จอมพลอเวจี', type='knight', lv=45, hp=140000, atk=1500.0, minion='imp', mlv=44},
+}
 
 # ---------- painted scenes: a zone with its own picture instead of the drawn school map ----------
 ## zone index -> {img, scale (world units per picture pixel), px (picture size), block (rects in picture pixels nobody can walk into)}
@@ -106,7 +116,7 @@ const SCENE_M := {
 		[[0,340],[70,340],[80,410],[190,450],[190,560],[110,600],[0,615]], # crates and the bush on the left
 		[[1160,420],[1280,380],[1344,370],[1344,600],[1250,590],[1170,520]], # fountain, sign and bench on the right
 	]}
-const SCENES := {0: SCENE_A, 1: SCENE_D, 2: SCENE_B, 4: SCENE_M}
+const SCENES := {0: SCENE_A, 1: SCENE_D, 2: SCENE_B, 4: SCENE_M, 5: SCENE_D}
 
 ## the floors inside the buildings, by theme (Data.DUN[i].theme): one picture each. All coordinates are picture
 ## pixels: "floor" = where you can walk, start / stairs / boss = where the party enters, the way up and the warden.
@@ -378,7 +388,13 @@ const QUEST := [
 	['dun',3,'พิชิตอาคารให้ได้ 3 หลัง',{tk=20,item=3,book=15}],
 	['lv',20,'เก็บเวลถึง Lv 20',{item=3,tk=10,book=15}],
 	['dun',5,'พิชิตอาคารครบ 5 หลัง',{tk=30,stone=30,book=30}],
-	['lv',40,'เก็บเวลถึง Lv 40',{tk=50,item=3}],
+	['lv',40,'เก็บเวลถึง Lv 40 (เปิดลานอเวจี)',{tk=50,item=3}],
+	['zboss',1,'ปราบจอมเกราะหินแห่งลานตึก (โซน D)',{tk=10,stone=10,book=10}],
+	['kill',1500,'ปราบอสูรรวม 1,500 ตัว',{stone=20,book=15,tk=10}],
+	['lv',50,'เก็บเวลถึง Lv 50',{tk=30,item=3,stone=20}],
+	['zboss',5,'ปราบจอมบอสโซนต่าง ๆ รวม 5 ตัว',{tk=30,item=3,book=20}],
+	['kill',5000,'ปราบอสูรรวม 5,000 ตัว',{stone=40,book=30,tk=30}],
+	['lv',60,'เก็บเวลถึง Lv 60',{tk=50,item=3,stone=50}],
 ]
 
 const DUN := [
