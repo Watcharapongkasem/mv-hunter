@@ -65,7 +65,7 @@ const ZONES := [
 	# outside the school (the school map has a gate for each): the hill over the lake and the beach with the mermaid statue
 	{n='เขาตังกวน', lv='Lv 12–18 · นอกโรงเรียน', rect=[40,175,640,360], start=[330,260], types=['monkey','bat','snake','spider','dog','bird'], min=12, max=18, count=26, need=10,
 		mul=[2.0, 1.5], out=true},
-	{n='หาดนางเงือก (สมิหลา)', lv='Lv 19–27 · นอกโรงเรียน', rect=[40,175,640,360], start=[300,205], types=['crab','slime','toad','ghost','eye','shroom'], min=19, max=27, count=26, need=18,
+	{n='หาดนางเงือก (สมิหลา)', lv='Lv 19–27 · นอกโรงเรียน', rect=[40,175,640,360], start=[330,290], types=['crab','slime','toad','ghost','eye','shroom'], min=19, max=27, count=26, need=18,
 		mul=[2.2, 1.7], out=true},
 ]
 const ABYSS := 5 # index in ZONES
@@ -137,10 +137,13 @@ const SCENE_HILL := {
 const SCENE_BEACH := {
 	img = 'res://art/scene/zone_beach.jpg', style = 'beach', scale = 0.5, px = Vector2(1344, 756),
 	block = [
-		[0, 0, 1344, 330], [820, 280, 260, 80], [0, 0, 24, 756], [1320, 0, 24, 756], [0, 730, 1344, 26], # sea, the mermaid's rocks, the edges
-		[232, 508, 16, 14], [492, 588, 16, 14], [1112, 548, 16, 14], # umbrella poles
-		[66, 392, 28, 16], [1226, 422, 28, 16], [686, 682, 28, 16], [1286, 672, 28, 16], [46, 682, 28, 16], # palms
-		[660, 464, 140, 36], # the boat
+		[0, 0, 10, 756], [1334, 0, 10, 756], [0, 748, 1344, 8], # the edges
+		[218, 482, 28, 22], [388, 525, 30, 22], [1118, 505, 30, 22], # umbrella poles
+		[14, 498, 36, 30], [8, 670, 36, 36], [128, 715, 48, 41], [1300, 488, 36, 30], [1296, 672, 40, 34], [1188, 712, 48, 44], # palms
+		[852, 452, 84, 70], # the boat
+	],
+	poly = [ # the sea down to the wet sand, with the mermaid's rocks in it
+		[[0,0],[1344,0],[1344,395],[1190,405],[1074,405],[928,462],[781,480],[586,470],[391,421],[195,402],[0,392]],
 	]}
 const SCENES := {0: SCENE_A, 1: SCENE_D, 2: SCENE_B, 4: SCENE_M, 5: SCENE_D, 6: SCENE_HILL, 7: SCENE_BEACH}
 
